@@ -944,10 +944,9 @@ trans_beta <- R6Class(classname = "trans_beta",
 				g1 <- g1 + scale_color_manual(values = color_values)
 			}
 			g1 <- g1 + theme(legend.position = legend_position) + coord_flip() +
-				scale_x_discrete(labels=ggdendro::label(hc_d_measure)$label) +
+				scale_x_discrete(labels = ggdendro::label(hc_d_measure)$label, expand = expansion(add = 0.3)) +
 				ylab(ylabname) +
 				scale_y_reverse(expand=c(0.3, 0)) + 
-				xlim(min(ggdendro::segment(hc_d_measure)[,1]) - 0.3, max(ggdendro::segment(hc_d_measure)[,1]) + 0.3) +
 				theme(axis.line.y=element_blank(),
 					  axis.ticks.y=element_blank(),
 					  axis.text.y=element_blank(),
