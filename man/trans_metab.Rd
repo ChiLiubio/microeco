@@ -382,9 +382,9 @@ Visualize pathway enrichment analysis results.
 
 \item{\code{order_by}}{default "p_adjust"; column name for ordering pathways.}
 
-\item{\code{color_gradient_low}}{default "#132B43"; color for low values (e.g., high p-value = not significant).}
+\item{\code{color_gradient_low}}{default "#132B43"; color for low values (e.g., low p-value = significant).}
 
-\item{\code{color_gradient_high}}{default "#56B1F7"; color for high values (e.g., low p-value = significant).}
+\item{\code{color_gradient_high}}{default "#56B1F7"; color for high values (e.g., high p-value = not significant).}
 }
 \if{html}{\out{</div>}}
 }
@@ -425,7 +425,8 @@ Build metabolite-pathway network based on pathway mapping and enrichment results
 
 \item{\code{p_cutoff}}{default 0.05; p-value cutoff for significant pathways (used only when significant_only = TRUE).}
 
-\item{\code{use_enrichment}}{default TRUE; whether to require enrichment results. If FALSE, build network from all pathway mappings.}
+\item{\code{use_enrichment}}{default TRUE; whether to use enrichment results when significant_only = TRUE.
+If FALSE, build network from all pathway mappings.}
 }
 \if{html}{\out{</div>}}
 }

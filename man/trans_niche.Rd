@@ -90,7 +90,8 @@ Taxa with total relative abundance <= filter_thres will be removed.
 This is delegated to \code{dataset$filter_taxa(rel_abund = filter_thres)}.}
 
 \item{\code{env_cols}}{default NULL; character vector of column names in \code{dataset$sample_table}
-to be used as environmental variables. Only numeric columns are supported.
+to be used as environmental variables. Only numeric columns are supported;
+non-numeric columns raise an error at construction time.
 Passed to \code{\link{trans_env}} for processing (NA check and auto-fill).}
 
 \item{\code{add_data}}{default NULL; a data.frame of environmental variables with sample names as row names.
@@ -150,6 +151,10 @@ Options:
   \item{hypervolume:}{\code{dims} default 3; number of PCA dimensions for hypervolume construction.
     \code{min_points} default 5; minimum number of occurrence samples required.
     \code{kde.bandwidth} default "silverman"; bandwidth for kernel density estimation.
+      Accepts "silverman", "plug-in", or a numeric vector (length 1 or \code{dims}).
+      For hypervolume >= 3.1.5 the value is produced via
+      \code{hypervolume::estimate_bandwidth()} (\code{method = "fixed"} for numbers),
+      because those versions reject manually supplied bandwidths.
     \code{quantile.requested} default 0.95; probability density quantile threshold.
     \code{samples.per.point} default NULL; samples per point for hypervolume construction.}
   \item{TPD:}{\code{dims} default 2; number of PCA dimensions for TPD calculation.

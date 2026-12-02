@@ -111,7 +111,7 @@ trans_metab <- R6Class(classname = "trans_metab",
 				distance = ifelse(
 					is.na(matched_index), 
 					NA, 
-					stringdist::stringdist(user_clean, std_clean[matched_index], method = method)
+					stringdist::stringdist(user_clean, std_clean[matched_index], method = method, ...)
 				)
 			)
 
@@ -160,7 +160,7 @@ trans_metab <- R6Class(classname = "trans_metab",
 				res_match_table <- self$res_match
 				if(! is.null(res_match_table)){
 					message("res_match_table is found in the object. Use the names of matched_standard column to search the database ...")
-					select_match_table <- res_match_table[res_match_table$distance == match_names_distance, ]
+					select_match_table <- res_match_table[!is.na(res_match_table$distance) & res_match_table$distance <= match_names_distance, ]
 					name_ID_select <- metorigindb_number$Compound_name %in2% select_match_table$matched_standard
 				}else{
 					name_ID_select <- metorigindb_number$Compound_name %in2% rownames(data_metab$tax_table)
@@ -186,6 +186,10 @@ trans_metab <- R6Class(classname = "trans_metab",
 			}
 
 			extract_number_table <- metorigindb_number[name_ID_select | HMDB_ID_select | KEGG_ID_select, ]
+			if(nrow(extract_number_table) == 0){
+				stop("No metabolite was matched in the database ! Please check the input names/IDs, ",
+					"the match_names_distance parameter or the database folder ...")
+			}
 
 			source_path <- file.path(database_path, "metorigindb_source")
 			private$check_directory_exist(source_path, "metorigindb_source", database_path)
@@ -199,13 +203,23 @@ trans_metab <- R6Class(classname = "trans_metab",
 					next
 				}
 				ID_prefix <- gsub("^N", "", i) %>% as.numeric %>% {./5000} %>% floor %>% {paste0("N", {.*5000 + 1}, "-")}
-				ID_path <- source_path_files[grepl(ID_prefix, source_path_files)] %>% {paste0(source_path, "/", .)}
-				load(ID_path)
+				ID_path <- source_path_files[grepl(ID_prefix, source_path_files, fixed = TRUE)] %>% {paste0(source_path, "/", .)}
+				if(length(ID_path) == 0){
+					stop("No source file was found for the ID prefix ", ID_prefix, " in ", source_path, 
+						" ! Please check the database folder !")
+				}
+				load(ID_path[1])
 				ID_pass <- c(ID_pass, extract_number_table$ID %>% .[. %in% each_source$ID])
 				res[[ID_prefix]] <- each_source[each_source$ID %in% extract_number_table$ID, ]
 			}
 
+			if(length(res) == 0){
+				stop("No origin information was found in the database source files for the matched metabolites !")
+			}
 			source_table <- do.call(rbind, res) %>% as.data.frame
+			if(nrow(source_table) == 0){
+				stop("No origin information was found in the database source files for the matched metabolites !")
+			}
 
 			self$res_origin_rawtable <- source_table
 			message("Raw origin table is stored in object$res_origin_rawtable ...")
@@ -215,21 +229,34 @@ trans_metab <- R6Class(classname = "trans_metab",
 			
 			# split the taxa in source table
 			res_origin <- list()
+			use_col <- paste0("bacteria_", bac_level_lower)
 			for(j in seq_len(nrow(source_table))){
-				compound_name <- source_table[j, "Compound_name"]
-				res_origin[[compound_name]] <- source_table[j, paste0("bacteria_", bac_level_lower)]
+				compound_name <- as.character(source_table[j, "Compound_name"])
+				each_value <- as.character(source_table[j, use_col])
+				if(is.null(res_origin[[compound_name]])){
+					res_origin[[compound_name]] <- character(0)
+				}
+				if(! is.na(each_value) && nzchar(each_value)){
+					res_origin[[compound_name]] <- c(res_origin[[compound_name]], each_value)
+				}
 			}
-			res_origin %<>% lapply(., function(x){strsplit(x, "{}", fixed = TRUE)[[1]]}) %>% 
-				lapply(., function(x){x[x != "Unknown"]}) %>%
+			res_origin %<>% lapply(., function(x){paste(x, collapse = "{}")}) %>%
+				lapply(., function(x){strsplit(x, "{}", fixed = TRUE)[[1]]}) %>% 
+				lapply(., function(x){x[! is.na(x) & nzchar(x) & x != "Unknown"]}) %>%
 				lapply(., function(x){gsub("\\(.*\\)", "", x)}) %>%
-				lapply(., function(x){trimws(x)})
+				lapply(., function(x){trimws(x)}) %>%
+				lapply(., function(x){x[nzchar(x)]})
 			
 			if(! is.null(data_microb)){
 				if(! bac_level %in% colnames(data_microb$tax_table)){
 					stop("bac_level: ", bac_level, " is not found in the column names of tax_table in data_microb !")
 				}
-				all_taxa <- data_microb$tax_table[, bac_level] %>% unique %>% .[. != paste0(bac_level_prefix, "__")] %>% gsub(".__", "", .)
-				res_origin %<>% lapply(., function(x){x[x %in% all_taxa]})
+				strip_rank_prefix <- function(x){
+					gsub("^[a-z]__", "", as.character(x))
+				}
+				all_taxa <- data_microb$tax_table[, bac_level] %>% unique %>% .[. != paste0(bac_level_prefix, "__")] %>% 
+					as.character %>% .[! is.na(.)] %>% strip_rank_prefix
+				res_origin %<>% lapply(., function(x){x[strip_rank_prefix(x) %in% all_taxa]})
 			}
 			
 			self$res_origin_list <- res_origin
@@ -269,6 +296,11 @@ trans_metab <- R6Class(classname = "trans_metab",
 					stop("No edges found in res_origin_list. All metabolites have empty origin taxa !")
 			}
 			edges <- do.call(rbind, edges_list)
+			edges <- unique(edges)
+			edges <- edges[! is.na(edges$from) & nzchar(edges$from), , drop = FALSE]
+			if(nrow(edges) == 0){
+				stop("No edges found in res_origin_list. All metabolites have empty origin taxa !")
+			}
 
 			# directed network
 			net <- igraph::graph_from_edgelist(as.matrix(edges[, c("from", "to")]), directed = TRUE)
@@ -329,7 +361,7 @@ trans_metab <- R6Class(classname = "trans_metab",
 					stop(id_type, " column is not found in data_metab$tax_table !")
 			}
 
-			metab_ids <- data_metab$tax_table[, id_type]
+			metab_ids <- as.character(data_metab$tax_table[, id_type])
 			metab_names <- rownames(data_metab$tax_table)
 
 			if(! is.null(db_path)){
@@ -363,18 +395,25 @@ trans_metab <- R6Class(classname = "trans_metab",
 			res_metab_id <- character()
 			res_metab_name <- character()
 
+			# split multiple IDs in one cell and remove the database prefix
+			split_ids <- function(x){
+				x <- strsplit(x, "[;|,{}]")[[1]]
+				x <- trimws(x)
+				x <- gsub("^(cpd|kegg):", "", x, ignore.case = TRUE)
+				x[! is.na(x) & nzchar(x)]
+			}
 			for(i in seq_along(metab_valid_ids)){
-					metab_id <- metab_valid_ids[i]
 					metab_name <- metab_valid_names[i]
-					
-					pathway_ids <- metab_to_pathway[[metab_id]]
-					if(! is.null(pathway_ids) && length(pathway_ids) > 0){
+					metab_id_each <- split_ids(metab_valid_ids[i])
+					matched_ids <- metab_id_each[metab_id_each %in% names(metab_to_pathway)]
+					if(length(matched_ids) > 0){
+							pathway_ids <- unique(unlist(metab_to_pathway[matched_ids], use.names = FALSE))
 							# Only keep pathway_ids that exist in the pathways dictionary
 							valid_pids <- pathway_ids[pathway_ids %in% names(pathways)]
 							if(length(valid_pids) > 0){
 									res_pathway_id <- c(res_pathway_id, valid_pids)
 									res_pathway_name <- c(res_pathway_name, unlist(pathways[valid_pids]))
-									res_metab_id <- c(res_metab_id, rep(metab_id, length(valid_pids)))
+									res_metab_id <- c(res_metab_id, rep(paste(matched_ids, collapse = ";"), length(valid_pids)))
 									res_metab_name <- c(res_metab_name, rep(metab_name, length(valid_pids)))
 							}
 					}
@@ -563,8 +602,8 @@ trans_metab <- R6Class(classname = "trans_metab",
 		#' @param color_by default "p_adjust"; column name for color mapping.
 		#' @param size_by default "metab_count"; column name for size mapping (only for bubble plot).
 		#' @param order_by default "p_adjust"; column name for ordering pathways.
-		#' @param color_gradient_low default "#132B43"; color for low values (e.g., high p-value = not significant).
-		#' @param color_gradient_high default "#56B1F7"; color for high values (e.g., low p-value = significant).
+		#' @param color_gradient_low default "#132B43"; color for low values (e.g., low p-value = significant).
+		#' @param color_gradient_high default "#56B1F7"; color for high values (e.g., high p-value = not significant).
 		#' @return ggplot2 object.
 		#' @examples
 		#' \dontrun{
@@ -645,7 +684,8 @@ trans_metab <- R6Class(classname = "trans_metab",
 		#' 
 		#' @param significant_only default TRUE; whether to use only significant enriched pathways.
 		#' @param p_cutoff default 0.05; p-value cutoff for significant pathways (used only when significant_only = TRUE).
-		#' @param use_enrichment default TRUE; whether to require enrichment results. If FALSE, build network from all pathway mappings.
+		#' @param use_enrichment default TRUE; whether to use enrichment results when significant_only = TRUE.
+		#'    If FALSE, build network from all pathway mappings.
 		#' @return \code{igraph} object representing metabolite-pathway bipartite network.
 		#' @examples
 		#' \dontrun{
@@ -665,19 +705,16 @@ trans_metab <- R6Class(classname = "trans_metab",
 				stop("Please first run the cal_pathway function !")
 			}
 
-			if(use_enrichment || significant_only){
+			if(significant_only && ! use_enrichment){
+				stop("significant_only = TRUE requires use_enrichment = TRUE ! Please set use_enrichment = TRUE or significant_only = FALSE ...")
+			}
+
+			if(significant_only){
 				res_enrich <- self$res_pathway_enrich
 				if(is.null(res_enrich) || nrow(res_enrich) == 0){
 					stop("No enrichment results found. Please first run the cal_pathway_enrich function, or set use_enrichment = FALSE !")
 				}
-			}
-
-			if(significant_only && use_enrichment){
-				if("significant" %in% colnames(res_enrich)){
-					sig_pathways <- res_enrich[res_enrich$significant == TRUE, "pathway_id"]
-				}else{
-					sig_pathways <- res_enrich[res_enrich$p_adjust <= p_cutoff, "pathway_id"]
-				}
+				sig_pathways <- res_enrich$pathway_id[res_enrich$p_adjust <= p_cutoff]
 				if(length(sig_pathways) == 0){
 					stop("No significant pathways found with p_cutoff = ", p_cutoff, " !")
 				}
@@ -768,17 +805,18 @@ trans_metab <- R6Class(classname = "trans_metab",
 					link_url <- "https://rest.kegg.jp/link/pathway/cpd"
 					link_raw <- readLines(link_url, warn = FALSE)
 					
-					for(line in link_raw){
-							parts <- strsplit(line, "\t")[[1]]
-							if(length(parts) >= 2){
-									if(grepl("path:map", parts[2])){
-											cid <- gsub("cpd:", "", parts[1])
-											pid <- gsub("path:map", "map", parts[2])
-											
-											metab_to_pathway[[cid]] <- c(metab_to_pathway[[cid]], pid)
-									}
-							}
+					link_parts <- strsplit(link_raw, "\t", fixed = TRUE)
+					get_field <- function(x, i){
+						if(length(x) >= i) x[i] else NA_character_
 					}
+					raw_cid <- vapply(link_parts, get_field, character(1), i = 1)
+					raw_pid <- vapply(link_parts, get_field, character(1), i = 2)
+					keep <- ! is.na(raw_pid) & grepl("path:map", raw_pid, fixed = TRUE)
+					cid_vec <- gsub("cpd:", "", raw_cid[keep], fixed = TRUE)
+					pid_vec <- gsub("path:map", "map", raw_pid[keep], fixed = TRUE)
+					# remove duplicated compound-pathway pairs before splitting
+					keep <- ! duplicated(paste(cid_vec, pid_vec, sep = "\r"))
+					metab_to_pathway <- split(pid_vec[keep], cid_vec[keep])
 					
 					message("Successfully mapped ", length(metab_to_pathway), " compounds to pathways ...")
 					
