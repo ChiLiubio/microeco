@@ -291,10 +291,17 @@ trans_network <- R6Class(classname = "trans_network",
 					if(ncol(cortable) != ncol(raw_p)){
 						stop("Correlation table and p value table have different column numbers !")
 					}
-					if(any(is.na(cortable[, 1]))){
-						sel <- !is.na(cortable[, 1])
+					# a feature with NA correlation to all the other features (e.g. a constant feature) can not be used
+					na_counts <- rowSums(is.na(cortable))
+					invalid_features <- na_counts >= (ncol(cortable) - 1)
+					if(any(invalid_features)){
+						message(sum(invalid_features), " feature(s) with NA correlation to all the other features (e.g. constant features) are removed before the network construction ...")
+						sel <- !invalid_features
 						cortable %<>% .[sel, sel]
 						raw_p %<>% .[sel, sel]
+					}
+					if(nrow(cortable) < 2){
+						stop("Less than 2 features are available for the network construction after removing the invalid features !")
 					}
 					use_names <- colnames(raw_p)
 					names_combn <- t(combn(use_names, 2))
@@ -321,10 +328,10 @@ trans_network <- R6Class(classname = "trans_network",
 					}else{
 						tc1 <- COR_cut
 					}
-					if(!any(abs(cor_vector) >= tc1)){
+					if(!any(abs(cor_vector) >= tc1, na.rm = TRUE)){
 						stop("All the correlation coefficients are smaller than the threshold! Please lower the COR_cut parameter!")
 					}
-					keep_edges <- abs(cor_vector) >= tc1 & adp_raw <= COR_p_thres
+					keep_edges <- !is.na(cor_vector) & !is.na(adp_raw) & abs(cor_vector) >= tc1 & adp_raw <= COR_p_thres
 					if(!any(keep_edges)){
 						stop("All the correlation coefficients larger than COR_cut parameter are not significant under current COR_p_thres parameter!")
 					}
