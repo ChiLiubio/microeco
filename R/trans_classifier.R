@@ -29,7 +29,8 @@ trans_classifier <- R6::R6Class(classname = "trans_classifier",
 		#' @param y.response default NULL; the response variable in \code{sample_table} of input \code{microtable} object.
 		#' @param n.cores default 1; the number of CPU threads used in the model training and the feature selection. 
 		#'   The parallel backend of the foreach package is registered only temporarily during the computation and the 
-		#'   original backend is restored afterwards, so that the global parallel setting is not permanently changed.
+		#'   original backend is restored afterwards when it is a doParallel-family backend, so that the global parallel 
+		#'   setting is not permanently changed.
 		#' @return \code{data_feature} and \code{data_response} stored in the object.
 		#' @examples
 		#' \donttest{
@@ -59,6 +60,7 @@ trans_classifier <- R6::R6Class(classname = "trans_classifier",
 			}
 			
 			response_data <- sampleinfo[, y.response]
+			names(response_data) <- rownames(sampleinfo)
 			if(is.numeric(response_data)){
 				self$type <- "Regression"
 				self$data_response <- response_data
@@ -76,7 +78,11 @@ trans_classifier <- R6::R6Class(classname = "trans_classifier",
 				# self$ClassificationCase <- ClassificationCase
 				message("Classification type = ", ClassificationCase)
 
-				ClassNames <- make.names(as.character(response_data), unique = FALSE)
+				# make the syntactic names unique at the class level, while keeping the repeated labels of samples
+				original_levels <- unique(as.character(response_data))
+				new_levels <- make.names(original_levels, unique = TRUE)
+				ClassNames <- new_levels[match(as.character(response_data), original_levels)]
+				names(ClassNames) <- rownames(sampleinfo)
 				MapNames <- data.frame(OriginalNames = as.character(response_data), 
 					ClassNames = ClassNames, stringsAsFactors = FALSE)
 				# as.character is necessary here, as identical() on a factor and a character vector is always FALSE
@@ -138,10 +144,12 @@ trans_classifier <- R6::R6Class(classname = "trans_classifier",
 					stop("Provided x.predictors is neither character nor data.frame !")
 				}
 				abund_table <- x.predictors
-				if(! any(colnames(abund_table) %in% rownames(sampleinfo))){
-					stop("Please make sure the column names in provided x.predictors are sample names!")
+				if(! all(rownames(sampleinfo) %in% colnames(abund_table))){
+					stop("Please make sure all the sample names in sample_table are column names in the provided x.predictors !")
 				}
 			}
+			# make sure the sample order of the feature table is consistent with sample_table
+			abund_table <- abund_table[, rownames(sampleinfo), drop = FALSE]
 			# remove meaningless things
 			abund_table %<>% {
 				.[!grepl("__$|uncultured$|Incertae..edis$|_sp$", rownames(.), ignore.case = TRUE), ]
@@ -185,6 +193,8 @@ trans_classifier <- R6::R6Class(classname = "trans_classifier",
 			message("Stratified sampling with the proportion of ", prop.train*100 ,"% for the training set ...")
 
 			######################    DATA SPLIT end
+			private$data_train_raw <- NULL
+			private$data_test_raw <- NULL
 			self$data_train <- train_data
 			self$data_test <- test_data
 			message("Training and testing data are stored in object$data_train and object$data_test respectively ...")
@@ -213,6 +223,13 @@ trans_classifier <- R6::R6Class(classname = "trans_classifier",
 			data_train <- self$data_train
 			
 			if(is.null(self$data_preProcess)){
+				# keep the data before the preprocessing so that a refitted model always starts from the raw data
+				if(!is.null(private$data_train_raw)){
+					data_train <- private$data_train_raw
+				}else{
+					private$data_train_raw <- data_train
+					private$data_test_raw <- self$data_test
+				}
 				preProcess_res <- caret::preProcess(data_train[, -1, drop = FALSE], ...)
 				self$data_preProcess <- preProcess_res
 				message("Preprocess model is stored in object$data_preProcess ...")
@@ -220,13 +237,24 @@ trans_classifier <- R6::R6Class(classname = "trans_classifier",
 				preProcess_res <- self$data_preProcess
 				message("The existing preprocess model in object$data_preProcess is reused and the arguments provided in ", 
 					"this call are ignored. Assign NULL to object$data_preProcess first if a new preprocess model is needed ...")
+				# apply the existing model to the original data instead of the already preprocessed data
+				if(!is.null(private$data_train_raw)){
+					data_train <- private$data_train_raw
+				}else{
+					private$data_train_raw <- data_train
+				}
 			}
 			
 			self$data_train <- private$apply_preProcess(preProcess_res, data_train, "training")
 			message("Training data is preprocessed and reassigned to object$data_train ...")
-			if(!is.null(self$data_test)){
-				self$data_test <- private$apply_preProcess(preProcess_res, self$data_test, "testing")
+			if(!is.null(private$data_test_raw)){
+				self$data_test <- private$apply_preProcess(preProcess_res, private$data_test_raw, "testing")
 				message("Testing data is preprocessed and reassigned to object$data_test ...")
+			}else{
+				if(!is.null(self$data_test)){
+					self$data_test <- private$apply_preProcess(preProcess_res, self$data_test, "testing")
+					message("Testing data is preprocessed and reassigned to object$data_test ...")
+				}
 			}
 			invisible(self)
 		},
@@ -664,8 +692,12 @@ trans_classifier <- R6::R6Class(classname = "trans_classifier",
 
 				message('Calculating confusionMatrix with positive class = ', positive_class.display, " ...")
 
-				confusion.fit.best <- caret::confusionMatrix(as.factor(fit.best.predict), 
-											as.factor(test_data[,1]), 
+				# the test set may miss some classes; align the levels of prediction and reference
+				all_levels <- union(levels(as.factor(fit.best.predict)), levels(as.factor(test_data[,1])))
+				prediction_factor <- factor(as.character(fit.best.predict), levels = all_levels)
+				reference_factor <- factor(as.character(test_data[,1]), levels = all_levels)
+				confusion.fit.best <- caret::confusionMatrix(prediction_factor, 
+											reference_factor, 
 											positive = positive_class)
 
 				self$res_confusion_fit <- confusion.fit.best
@@ -721,7 +753,7 @@ trans_classifier <- R6::R6Class(classname = "trans_classifier",
 			
 			p1 <- ggplot(data = as.data.frame(self$res_confusion_fit$table) ,
 					aes(x = Reference, y = Prediction)) +
-				geom_tile(aes(fill = log(Freq)), colour = "white") +
+				geom_tile(aes(fill = log1p(Freq)), colour = "white") +
 				scale_fill_gradient(low = "white", high = "steelblue") +
 				geom_text(aes(x = Reference, y = Prediction, label = Freq)) +
 				theme(legend.position = "none")
@@ -903,7 +935,7 @@ trans_classifier <- R6::R6Class(classname = "trans_classifier",
 				coord_equal() +
 				xlim(0, 1) +
 				ylim(0, 1) +
-				scale_color_manual(values = color_values) +
+				scale_color_manual(values = expand_colors(color_values, length(unique(plot_data$Group)))) +
 				theme(panel.grid.major = element_blank(), panel.grid.minor = element_blank()) +
 				theme(legend.title = element_blank())
 			p
@@ -990,7 +1022,7 @@ trans_classifier <- R6::R6Class(classname = "trans_classifier",
 			
 			p <- ggplot(reshaped_data, aes(x = Model, y = Value, colour = Model)) + 
 				geom_boxplot(...) +
-				scale_color_manual(values = color_values) +
+				scale_color_manual(values = expand_colors(color_values, length(unique(reshaped_data$Model)))) +
 				facet_grid(Metric ~ ., drop = TRUE, scale = "free", space = "fixed")
 			p
 		},
@@ -1021,6 +1053,8 @@ trans_classifier <- R6::R6Class(classname = "trans_classifier",
 		}
 	),
 	private = list(
+		data_train_raw = NULL,
+		data_test_raw = NULL,
 		check_training_data = function(self){
 			train_data <- self$data_train
 			if(is.null(train_data)){
@@ -1087,6 +1121,10 @@ trans_classifier <- R6::R6Class(classname = "trans_classifier",
 				grepl("doParallel|doSnow|doSNOW|doMC", old_backend$name)){
 				doParallel::registerDoParallel(old_backend$workers)
 			}else{
+				if(isTRUE(old_backend$registered) && !is.na(old_backend$name)){
+					message("The previous parallel backend '", old_backend$name, "' can not be restored automatically. ", 
+						"Register it manually if necessary ...")
+				}
 				if(requireNamespace("foreach", quietly = TRUE)){
 					foreach::registerDoSEQ()
 				}
