@@ -144,11 +144,22 @@ trans_abund <- R6Class(classname = "trans_abund",
 					}
 				}else{
 					high_level_n <- ceiling(ntaxa_use/high_level_fix_nsub)
-					high_level_ordered_taxa <- abund_data[match(names(mean_abund), abund_data$Taxonomy), high_level] %>% unique %>% .[1:high_level_n]
+					# order taxa by mean abundance (descending) and remove the unidentified ones
+					taxa_ordered <- rev(names(sort(mean_abund)))
+					taxa_ordered %<>% .[!grepl("unidentified|unculture|Incertae.sedis", .)]
+					# map each taxon to its high-level group
+					taxon_high <- setNames(
+						abund_data[match(names(mean_abund), abund_data$Taxonomy), high_level], 
+						names(mean_abund)
+					)
+					taxa_ordered %<>% .[!is.na(taxon_high[.])]
+					# order the high-level groups by the summed mean abundance of their taxa
+					high_sum <- tapply(mean_abund[taxa_ordered], taxon_high[taxa_ordered], sum)
+					high_level_ordered_taxa <- names(sort(high_sum, decreasing = TRUE))
+					high_level_ordered_taxa %<>% .[seq_len(min(length(.), high_level_n))]
 					use_taxanames <- lapply(high_level_ordered_taxa, function(x){
-						tmp <- abund_data[abund_data[, high_level] == x, ]
-						tmp <- names(mean_abund) %>% .[. %in% tmp$Taxonomy]
-						tmp[1:ifelse(length(tmp) < high_level_fix_nsub, length(tmp), high_level_fix_nsub)]
+						tmp <- taxa_ordered[taxon_high[taxa_ordered] == x]
+						tmp[seq_len(min(length(tmp), high_level_fix_nsub))]
 					}) %>% unlist
 				}
 			}else{
