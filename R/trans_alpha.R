@@ -35,7 +35,7 @@ trans_alpha <- R6Class(classname = "trans_alpha",
 					message("The alpha_diversity in dataset not found! Calculate it automatically ...")
 					dataset$cal_alphadiv()
 				}
-				data_alpha <- dataset$alpha_diversity %>% .[, !grepl("^se", colnames(.)), drop = FALSE]
+				data_alpha <- dataset$alpha_diversity %>% .[, !grepl("^se\\.", colnames(.)), drop = FALSE]
 				tmp_filter <- c()
 				for(i in colnames(data_alpha)){
 					if(any(is.nan(data_alpha[, i]))){
@@ -937,7 +937,7 @@ trans_alpha <- R6Class(classname = "trans_alpha",
 									y_position <- max(sig_use_data$Value) + y_start * (max(sig_use_data$Value) - min(sig_use_data$Value))
 									annotations <- as.character(use_diff_data[, add_sig_label])
 									textdata <- data.frame(
-										x = comp_group_num/2, 
+										x = (comp_group_num + 2)/2, 
 										y = y_position, 
 										add = annotations, 
 										stringsAsFactors = FALSE
