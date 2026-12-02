@@ -41,12 +41,15 @@ trans_venn <- R6Class(classname = "trans_venn",
 			}
 			res_names <- colnames(abund)
 			colnumber <- ncol(abund)
+			if(colnumber < 2){
+				stop("At least 2 samples are required for the intersection analysis !")
+			}
 			abund1 <- cbind.data.frame(OTU = rownames(abund), abund)
 			abund2 <- reshape2::melt(abund1, id.var = "OTU", value.name = "Abundance", variable.name = "SeqID")
 			# Create intersection matrix (removes duplicates)
 			setunion <- rownames(abund)
 			setmatrix <- abund
-			setmatrix[setmatrix >= 1] <- 1
+			setmatrix[setmatrix > 0] <- 1
 			samplesum <- apply(setmatrix, 2, sum)
 			# Create all possible sample combinations within requested complexity levels
 			# modified from the method in systemPipeR package
@@ -54,6 +57,9 @@ trans_venn <- R6Class(classname = "trans_venn",
 				unlist(recursive = FALSE)
 			venn_list <- sapply(seq_along(allcombl), function(x) private$vennSets(setmatrix = setmatrix, allcombl = allcombl, index = x, setunion = setunion))
 			names(venn_list) <- sapply(allcombl, paste, collapse = name_joint)
+			if(sum(sapply(venn_list, length)) == 0){
+				stop("No feature is found in the input table !")
+			}
 			venn_abund <- sapply(venn_list, function(x){
 				subset(abund2, OTU %in% x) %>% 
 				dplyr::summarise(Sum = sum(Abundance)) %>% 
@@ -154,6 +160,10 @@ trans_venn <- R6Class(classname = "trans_venn",
 			if(colnumber > 5 & petal_plot == FALSE){
 				message("The number of elements is larger than 5! Automatically change petal_plot = TRUE! An alternative way of visualization is to use plot_bar function ...")
 				petal_plot <- TRUE
+			}
+			if(colnumber <= 4 & petal_plot == TRUE){
+				message("petal_plot is only available when the sample number is larger than 4. Use the venn diagram instead ...")
+				petal_plot <- FALSE
 			}
 			# text position in venn
 			if(is.null(text_name_position)){
