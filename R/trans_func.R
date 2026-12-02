@@ -105,7 +105,7 @@ trans_func <- R6Class(classname = "trans_func",
 					message("Decoupling function and taxonomy in the global ocean microbiome. Science, 353(6305), 1272.\n")
 					# collapse taxonomy
 					tax1 <- apply(tax1, 1, function(x){paste0(x, collapse = ";")}) %>% 
-						gsub(".__", "", .) %>% 
+						gsub("(^|;)[a-z]__", "\\1", .) %>% 
 						gsub(";{1, }$", "", .)
 					# reduce computational cost
 					tax_unique <- unique(tax1)
@@ -148,7 +148,7 @@ trans_func <- R6Class(classname = "trans_func",
 					otu_func_table$anaerobic_chemoheterotrophy <- 0
 					otu_func_table$anaerobic_chemoheterotrophy[otu_func_table$chemoheterotrophy != 0 & otu_func_table$aerobic_chemoheterotrophy == 0] <- 1
 				}else{
-					tax1[] <- lapply(tax1, function(x) gsub(".*__", "", x))
+					tax1[] <- lapply(tax1, function(x) gsub("^[a-z]__", "", x))
 					if(!any(grepl("Species", colnames(tax1)))){
 						stop("No Species column in the tax_table !")
 					}
@@ -187,7 +187,7 @@ trans_func <- R6Class(classname = "trans_func",
 					data("fungi_func_FUNGuild", package = "microeco", envir=environment())
 					message("Please also cite the original paper: Nguyen et al. (2016).")
 					message("FUNGuild: An open annotation tool for parsing fungal community datasets by ecological guild. Fungal Ecology, 20(1), 241-248. \n")
-					tax1[] <- lapply(tax1, function(x) gsub(".*__", "", x))
+					tax1[] <- lapply(tax1, function(x) gsub("^[a-z]__", "", x))
 					tax1 %<>% dropallfactors
 					# add taxon column to store the target taxon
 					tax1$taxon <- ""
@@ -209,34 +209,43 @@ trans_func <- R6Class(classname = "trans_func",
 							}
 						}
 					}
+					# keep one unique id per OTU, as one taxon may have several records in the database
+					tax1$OTU_id <- rownames(tax1)
 					res_table <- dplyr::left_join(tax1, fungi_func_FUNGuild, by = c("taxon" = "taxon"))
-					rownames(res_table) <- rownames(tax1)
 					res_table <- res_table[, which(colnames(res_table) %in% "taxon"):ncol(res_table)]
 					res_table[is.na(res_table)] <- ""
 					# store the raw table similar with the FUNGuild results from python version
-					self$res_spe_func_raw_funguild <- res_table
+					self$res_spe_func_raw_funguild <- res_table[, setdiff(colnames(res_table), "OTU_id"), drop = FALSE]
 					message('Mapped raw FUNGuild result is stored in object$res_spe_func_raw_funguild ...')
 					
-					if(! any(FUNGuild_confidence %in% c("Highly Probable", "Probable", "Possible"))){
+					if(! all(FUNGuild_confidence %in% c("Highly Probable", "Probable", "Possible"))){
 						stop("FUNGuild_confidence parameter must comes from 'Highly Probable', 'Probable' and 'Possible' !")
 					}
-					res_table[! res_table$confidenceRanking %in% FUNGuild_confidence, ] <- ""
-					if(all(res_table$confidenceRanking == "")){
-						if(all(FUNGuild_confidence %in% c("Highly Probable", "Probable", "Possible"))){
-							message("No available results are predicted ...")
-						}else{
-							stop("No available result! Please change the FUNGuild_confidence parameter!")
-						}
-					}
-					# generate a data frame store the binary data
-					otu_func_table <- res_table[, c("taxon"), drop = FALSE]
+					# filter the records by confidence; OTU_id is used to summarize the multiple records of one OTU
+					res_table <- res_table[res_table$confidenceRanking %in% FUNGuild_confidence, , drop = FALSE]
 					trophicMode <- c("Pathotroph", "Saprotroph", "Symbiotroph")
-					for(i in trophicMode){
-						otu_func_table[, i] <- grepl(i, res_table[, "trophicMode"]) %>% as.numeric
-					}
 					Guild <- private$default_fungi_func_group$FUNGuild[["Guild"]]
-					for(i in Guild){
-						otu_func_table[, i] <- grepl(i, res_table[, "guild"]) %>% as.numeric
+					# generate a data frame store the binary data
+					otu_func_table <- data.frame(taxon = tax1$taxon, row.names = rownames(tax1), stringsAsFactors = FALSE)
+					if(nrow(res_table) == 0){
+						message("No available results are predicted ...")
+						for(i in c(trophicMode, Guild)){
+							otu_func_table[, i] <- 0
+						}
+					}else{
+						# a taxon may have multiple records; a function is considered present when any record supports it
+						summarize_binary <- function(pattern, column){
+							flag <- tapply(grepl(pattern, res_table[[column]], fixed = TRUE), res_table$OTU_id, any)
+							flag <- flag[rownames(tax1)]
+							flag[is.na(flag)] <- FALSE
+							as.numeric(flag)
+						}
+						for(i in trophicMode){
+							otu_func_table[, i] <- summarize_binary(i, "trophicMode")
+						}
+						for(i in Guild){
+							otu_func_table[, i] <- summarize_binary(i, "guild")
+						}
 					}
 				}else{
 					if(!any(grepl("Genus", colnames(tax1), fixed = TRUE))){
@@ -247,14 +256,14 @@ trans_func <- R6Class(classname = "trans_func",
 					message("FungalTraits: a user-friendly traits database of fungi and fungus-like stramenopiles. Fungal Diversity 105, 1-16 (2020).\n")
 					# remove the redundant data
 					fungi_func_FungalTraits %<>% .[- c(3109, 3288, 4741, 7092), ]
-					fungi_func_FungalTraits$Decay_type %<>% gsub("white-rot", "white_rot", .)
-					fungi_func_FungalTraits$Fruitbody_type %<>% gsub("\\s", "_", .)
+					fungi_func_FungalTraits$Decay_type_template %<>% gsub("white-rot", "white_rot", .)
+					fungi_func_FungalTraits$Fruitbody_type_template %<>% gsub("\\s", "_", .) %>% gsub("^None$", "none", .)
 					# extract duplicated genus
 					duplicated_genus <- fungi_func_FungalTraits$GENUS %>% .[duplicated(.)]
 					FungalTraits_undup <- fungi_func_FungalTraits[!fungi_func_FungalTraits$GENUS %in% duplicated_genus, ]
 					FungalTraits_undup <- FungalTraits_undup[, -c(1:5)]
 
-					tax1[] <- lapply(tax1, function(x) gsub(".*__", "", x))
+					tax1[] <- lapply(tax1, function(x) gsub("^[a-z]__", "", x))
 					res_table <- dplyr::left_join(tax1, FungalTraits_undup, by = c("Genus" = "GENUS"))
 					rownames(res_table) <- rownames(tax1)
 					
@@ -262,6 +271,9 @@ trans_func <- R6Class(classname = "trans_func",
 					tax_all_genus <- tax1$Genus %>% .[. != ""] %>% unique
 					# if duplicated, use multiple match
 					if(any(tax_all_genus %in% duplicated_genus)){
+						if(! "Class" %in% colnames(tax1)){
+							stop("The Class column is required in tax_table for the duplicated genus matching in FungalTraits !")
+						}
 						tax_names <- tax1 %>% .[.$Genus %in% duplicated_genus, ] %>% rownames
 						FungalTraits_dup <- fungi_func_FungalTraits[fungi_func_FungalTraits$GENUS %in% duplicated_genus, ]
 						FungalTraits_dup$GENUS <- paste0(FungalTraits_dup$Class, "|", FungalTraits_dup$GENUS)
@@ -306,7 +318,7 @@ trans_func <- R6Class(classname = "trans_func",
 					for(i in names(private$default_fungi_func_group$FungalTraits)){
 						for(j in private$default_fungi_func_group$FungalTraits[[i]]){
 							j_name <- paste0(i, "|", j)
-							otu_func_table[, j_name] <- grepl(j, filter_data[, i]) %>% as.numeric
+							otu_func_table[, j_name] <- grepl(j, filter_data[, i], fixed = TRUE) %>% as.numeric
 						}
 					}
 				}
@@ -889,7 +901,11 @@ trans_func <- R6Class(classname = "trans_func",
 
 			rownumber <- NULL
 			for(reference_id in otu_table_reduced_aggregated$Group.1){
-				rownumber <- c(rownumber, which(row.names(distance_matrix) == reference_id))
+				index_use <- which(row.names(distance_matrix) == reference_id)
+				if(length(index_use) == 0){
+					stop("Reference ID ", reference_id, " is not found in the reference tree !")
+				}
+				rownumber <- c(rownumber, index_use[1])
 			}
 			distance_matrix_reduced <- distance_matrix[rownumber, rownumber]
 			distance_matrix_mean <- mean(as.dist(distance_matrix))
