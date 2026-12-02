@@ -1275,10 +1275,17 @@ trans_env <- R6Class(classname = "trans_env",
 							other_taxa %<>% .[!is.na(.)]
 							message("NA is found in provided other_taxa. Filter out NA ...")
 						}
-						if(!any(other_taxa %in% rownames(abund_table))){
+						other_taxa <- unique(other_taxa)
+						missing_taxa <- setdiff(other_taxa, rownames(abund_table))
+						if(length(missing_taxa) > 0){
+							message(length(missing_taxa), " provided taxon/taxa not found in the abundance table and ignored: ", 
+								paste0(head(missing_taxa, 10), collapse = "; "), if(length(missing_taxa) > 10) " ..." else "")
+						}
+						other_taxa <- intersect(other_taxa, rownames(abund_table))
+						if(length(other_taxa) == 0){
 							stop("Provided other_taxa is unavailable! Please check the taxonomic information in other_taxa parameter!")
 						}
-						abund_table <- abund_table[other_taxa, ]
+						abund_table <- abund_table[other_taxa, , drop = FALSE]
 					}
 				}
 				if(filter_unknown){
