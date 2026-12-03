@@ -20,6 +20,8 @@ trans_norm <- R6Class(classname = "trans_norm",
 		initialize = function(dataset = NULL)
 			{
 			if(inherits(dataset, "microtable")){
+				# clone to avoid modifying the user's original object (R6 reference semantics)
+				dataset <- clone(dataset)
 				dataset$tidy_dataset()
 				abund_table <- dataset$otu_table
 				abund_table <- t(abund_table)
@@ -111,7 +113,8 @@ trans_norm <- R6Class(classname = "trans_norm",
 		#' @param sample.size default NULL; libray size for rarefaction when method = "rarefy" or "SRS". If not provided, use the minimum number across all samples. 
 		#'    For "SRS" method, this parameter is passed to \code{Cmin} parameter of \code{SRS} function of SRS package.
 		#' @param rngseed default 123; random seed. Available when method = "rarefy" or "SRS".
-		#' @param replace default TRUE; see \code{\link{sample}} for the random sampling; Available when \code{method = "rarefy"}.
+		#' @param replace default FALSE; see \code{\link{sample}} for the random sampling; Available when \code{method = "rarefy"}.
+		#'    \code{FALSE} denotes the classical rarefaction without replacement.
 		#' @param pseudocount default 1; add pseudocount for those features with 0 abundance when \code{method = "clr"}.
 		#' @param intersect.no default 10; the intersecting taxa number between paired sample for \code{method = "GMPR"}.
 		#' @param ct.min default 1; the minimum number of counts required to calculate ratios for \code{method = "GMPR"}.
@@ -133,7 +136,7 @@ trans_norm <- R6Class(classname = "trans_norm",
 		#' @examples
 		#' newdataset <- t1$norm(method = "clr")
 		#' newdataset <- t1$norm(method = "log")
-		norm = function(method = "rarefy", sample.size = NULL, rngseed = 123, replace = TRUE, pseudocount = 1, intersect.no = 10, 
+		norm = function(method = "rarefy", sample.size = NULL, rngseed = 123, replace = FALSE, pseudocount = 1, intersect.no = 10, 
 			ct.min = 1, condition = NULL, MARGIN = NULL, logbase = 2, CSS_p = NULL, ...)
 			{
 			abund_table <- self$data_table
@@ -211,13 +214,27 @@ trans_norm <- R6Class(classname = "trans_norm",
 				use_dataset <- clone(self$dataset)
 				use_dataset$tax_table <- data.frame(OTU = rownames(use_dataset$otu_table))
 				rownames(use_dataset$tax_table) <- use_dataset$tax_table$OTU
-				res_obj <- suppressMessages(trans_diff$new(dataset = use_dataset, method = "DESeq2", taxa_level = "OTU", ...))
+				dots <- list(...)
+				diff_args <- c(list(dataset = use_dataset, method = "DESeq2", taxa_level = "OTU"), dots)
+				res_obj <- tryCatch(suppressMessages(do.call(trans_diff$new, diff_args)), error = function(e) e)
+				if(inherits(res_obj, "error")){
+					if(! "sfType" %in% names(dots) && grepl("every gene contains at least one zero", conditionMessage(res_obj), fixed = TRUE)){
+						message("DESeq2 size factor estimation failed with the default 'ratio' method; retry with sfType = 'poscounts' ...")
+						res_obj <- suppressMessages(do.call(trans_diff$new, c(diff_args, list(sfType = "poscounts"))))
+					}else{
+						stop(res_obj)
+					}
+				}
 				res_raw <- res_obj$res_diff_raw
 				res_table <- t(counts(res_raw, normalized = TRUE))
 			}
 			if(method == "gmpr"){
 				transposed_table <- t(abund_table)
 				size_factor <- private$GMPR(transposed_table, intersect.no = intersect.no, ct.min = ct.min)
+				if(anyNA(size_factor)){
+					stop("Some samples do not share at least ", intersect.no, " common taxa with other samples, leading to NA size factors! ",
+						"Please reduce the intersect.no parameter or remove the outlier samples!")
+				}
 				message("Sample size factor is stored in object$size_factor ...")
 				self$size_factor <- size_factor
 				res_table <- t(transposed_table) / size_factor
@@ -284,6 +301,10 @@ trans_norm <- R6Class(classname = "trans_norm",
 				res_table %<>% t
 			}
 			if(method == "ast"){
+				if(any(abund_table < 0, na.rm = TRUE) || max(abund_table, na.rm = TRUE) > 1){
+					stop("The AST transformation is only available for the data ranging from 0 to 1, such as relative abundance! ",
+						"Please check the input data or use other transformation methods, e.g. 'sqrt'.")
+				}
 				res_table <- private$AST(abund_table)
 			}
 			if(inherits(self$dataset, "microtable")){
