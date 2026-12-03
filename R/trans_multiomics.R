@@ -188,7 +188,13 @@ trans_multiomics <- R6Class(classname = "trans_multiomics",
 				}
 				# align rows to Y names if available
 				if(!is.null(self$Y)){
-					abund_matrix <- abund_matrix[rownames(abund_matrix) %in% names(self$Y), , drop = FALSE]
+					missing_samples <- setdiff(names(self$Y), rownames(abund_matrix))
+					if(length(missing_samples) > 0){
+						stop("After preprocessing, the following samples are missing in block '", block_name, "': ",
+							paste(head(missing_samples, 10), collapse = ", "),
+							if(length(missing_samples) > 10) " ..." else "",
+							"! Please check the normalization method and its parameters!")
+					}
 					abund_matrix <- abund_matrix[names(self$Y), , drop = FALSE]
 				}
 				data_list[[block_name]] <- abund_matrix
@@ -655,6 +661,11 @@ trans_multiomics <- R6Class(classname = "trans_multiomics",
 			# note: mixOmics >= 6.x uses plot.graph to control plotting (older versions used show),
 			# and requires comp as a named list for block models
 			comp_fmt <- private$format_network_comp(comp, block)
+			# mixOmics::network() opens a plotting device even when plot.graph = FALSE;
+			# temporarily redirect the default device to a null PDF to avoid creating Rplots.pdf
+			old_device <- getOption("device")
+			options(device = function(...) grDevices::pdf(NULL))
+			on.exit(options(device = old_device), add = TRUE)
 			if("plot.graph" %in% names(formals(mixOmics::network))){
 				net_res <- mixOmics::network(self$model, comp = comp_fmt, blocks = block, plot.graph = FALSE)
 			}else{
@@ -830,6 +841,9 @@ trans_multiomics <- R6Class(classname = "trans_multiomics",
 			){
 			private$check_model()
 			private$check_comp(comp)
+			if(is.null(block)){
+				block <- 1
+			}
 			p <- mixOmics::plotLoadings(self$model, comp = comp, block = block, style = "ggplot2", ...)
 			p
 		},
@@ -1037,6 +1051,13 @@ trans_multiomics <- R6Class(classname = "trans_multiomics",
 			}
 			nodes_df <- do.call(rbind, node_rows)
 			rownames(nodes_df) <- NULL
+			# igraph does not allow duplicated vertex names; check before building the graph
+			if(anyDuplicated(nodes_df$Feature)){
+				dup_features <- unique(nodes_df$Feature[duplicated(nodes_df$Feature)])
+				stop("Duplicated feature names are found across blocks: ", paste(head(dup_features, 10), collapse = ", "),
+					if(length(dup_features) > 10) " ..." else "",
+					"! Please make the feature names unique across blocks and re-run cal_transkingdom()!")
+			}
 			if(do_diff){
 				message("Differential filtering (", diff_test, ", ", p_adjust, "-adjusted p <= ", diff_p, ") retained ",
 					nrow(nodes_df), "/", sum(vapply(self$data_list[blocks_use], ncol, numeric(1))), " features ...")
@@ -1073,8 +1094,12 @@ trans_multiomics <- R6Class(classname = "trans_multiomics",
 				}
 			}
 			n_candidate <- sum(lengths(p_list))
-			# multiple-testing correction across all cross-block pairs
-			p_adj_all <- stats::p.adjust(unlist(p_list, use.names = FALSE), method = p_adjust)
+			# multiple-testing correction across all cross-block pairs;
+			# NA p values (constant features) are excluded from the correction but keep their positions
+			p_all <- unlist(p_list, use.names = FALSE)
+			p_adj_all <- p_all
+			non_na <- !is.na(p_all)
+			p_adj_all[non_na] <- stats::p.adjust(p_all[non_na], method = p_adjust)
 			# map the adjusted p values back onto the retained edges (pairs keep their original order)
 			offsets <- cumsum(lengths(p_list)) - lengths(p_list)
 			keep_global <- unlist(Map(function(off, kl) off + kl, offsets, keep_list), use.names = FALSE)
