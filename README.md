@@ -4,7 +4,7 @@ An R package for downstream analysis of microbiome omics data
 
 [![CRAN](https://www.r-pkg.org/badges/version/microeco)](https://cran.r-project.org/web/packages/microeco/index.html)
 [![CRAN](https://cranlogs.r-pkg.org/badges/grand-total/microeco)](https://cran.r-project.org/web/packages/microeco/index.html)
-![](https://img.shields.io/badge/Release-2.4.3-orange.svg) ![](https://img.shields.io/badge/Test-2.4.4-red.svg)
+![](https://img.shields.io/badge/Release-2.5.0-orange.svg) ![](https://img.shields.io/badge/Test-2.5.1-red.svg)
 
 ## Main Features
   + R6 Class to store and analyze data
