@@ -302,7 +302,7 @@ trans_diff <- R6Class(classname = "trans_diff",
 						taxa_level <- "ASV"
 					}
 				}
-				if(grepl("all", taxa_level, ignore.case = TRUE)){
+				if(identical(tolower(as.character(taxa_level)), "all")){
 					abund_table <- do.call(rbind, unname(tmp_dataset$taxa_abund))
 				}else{
 					if(! taxa_level %in% names(tmp_dataset$taxa_abund)){
@@ -615,7 +615,7 @@ trans_diff <- R6Class(classname = "trans_diff",
 						sampleinfo_resample <- sampleinfo[sample_names_resample, , drop = FALSE]
 						# make sure the groups and samples number available
 						if(sum(table(as.character(sampleinfo_resample[, group])) > 1) < 2){
-							res_lda[[num]] <- NA
+							res_lda[[num]] <- rep(list(NA), ncol(all_class_pairs))
 							next
 						}
 						for(i in seq_len(ncol(all_class_pairs))){
@@ -813,7 +813,15 @@ trans_diff <- R6Class(classname = "trans_diff",
 						colData = newdata$sample_table,
 						design = use_formula
 						)
-					res_deseq <- do.call(DESeq, c(list(deseq_obj), dot_args))
+					res_deseq <- tryCatch(do.call(DESeq, c(list(deseq_obj), dot_args)), error = function(e) e)
+					if(inherits(res_deseq, "error")){
+						if(! "sfType" %in% names(dot_args) && grepl("every gene contains at least one zero", conditionMessage(res_deseq), fixed = TRUE)){
+							message("DESeq2 size factor estimation failed with the default 'ratio' method; retry with sfType = 'poscounts' ...")
+							res_deseq <- do.call(DESeq, c(list(deseq_obj), dot_args, list(sfType = "poscounts")))
+						}else{
+							stop(res_deseq)
+						}
+					}
 					self$res_diff_raw <- res_deseq
 					message('Original result is stored in object$res_diff_raw ...')
 					message('Merge the output tables ...')
@@ -944,7 +952,7 @@ trans_diff <- R6Class(classname = "trans_diff",
 							lfc = taxon_data %>% .[, grepl("^lfc_", raw_colnames)] %>% unlist,
 							se = taxon_data %>% .[, grepl("^se_", raw_colnames)] %>% unlist,
 							W = taxon_data %>% .[, grepl("^W_", raw_colnames)] %>% unlist,
-							p = taxon_data %>% .[, grepl("^p_", raw_colnames)] %>% unlist,
+							P.unadj = taxon_data %>% .[, grepl("^p_", raw_colnames)] %>% unlist,
 							P.adj = taxon_data %>% .[, grepl("^q_", raw_colnames)] %>% unlist,
 							diff = taxon_data %>% .[, grepl("^diff_", raw_colnames) & !grepl("_robust_", raw_colnames)] %>% unlist,
 							diff_robust = taxon_data %>% .[, grepl("^diff_robust_", raw_colnames)] %>% unlist,
@@ -1036,6 +1044,10 @@ trans_diff <- R6Class(classname = "trans_diff",
 					tmp_trans_env$cal_cor(use_data = taxa_level, method = method, filter_thres = filter_thres, ...)
 					
 					output <- tmp_trans_env$res_cor
+					# Align the column names with the other methods so that plot_diff_bar can use its defaults
+					colnames(output)[colnames(output) == "Env"] <- "Factors"
+					colnames(output)[colnames(output) == "Pvalue"] <- "P.unadj"
+					colnames(output)[colnames(output) == "AdjPvalue"] <- "P.adj"
 					self$res_trans_env <- tmp_trans_env
 					message('Raw trans_env object for maaslin is stored in object$res_trans_env ...')
 				}
@@ -1163,7 +1175,7 @@ trans_diff <- R6Class(classname = "trans_diff",
 			method <- self$method
 			diff_data <- self$res_diff
 			
-			if(grepl("formula", method)){
+			if(!is.null(method) && grepl("formula", method)){
 				stop("This function can not be applied to multi-factor analysis!")
 			}
 			if(is.null(self$res_abund_tmp)){
@@ -1261,9 +1273,8 @@ trans_diff <- R6Class(classname = "trans_diff",
 				colnames(diff_data)[colnames(diff_data) == "Taxa"] <- "by_group"
 				
 				tmp_transalpha$res_diff <- diff_data
-				# for groups > 3, show the global comparision
-				if((length(unique(tmp_transalpha$data_alpha[, group])) > 2 & method %in% c("lefse", "rf", "KW", "ALDEx2_kw")) | 
-					(length(unlist(gregexpr(" - ", diff_data$Comparison[1]))) > 1 & method == "ancombc2")){
+				# for groups > 2, show the global comparision
+				if(length(unique(tmp_transalpha$data_alpha[, group])) > 2 & method %in% c("lefse", "rf", "KW", "ALDEx2_kw")){
 					tmp_transalpha$cal_diff_method <- "KW"
 				}else{
 					if("Letter" %in% colnames(diff_data)){
@@ -1375,6 +1386,9 @@ trans_diff <- R6Class(classname = "trans_diff",
 						stop("No Value column found in the object$res_diff!")
 					}
 				}
+				# use the provided Value column directly when the method is not available
+				method <- ""
+				ylab_title <- "Value"
 			}
 			if(keep_full_name == FALSE){
 				if(any(grepl("\\..__", use_data$Taxa))){
@@ -1385,6 +1399,9 @@ trans_diff <- R6Class(classname = "trans_diff",
 			}
 			if(keep_prefix == FALSE){
 				use_data$Taxa %<>% gsub(".__", "", .)
+			}
+			if(identical(method, "KW_dunn")){
+				stop("plot_diff_bar can not be used for KW_dunn currently! Please use plot_diff_abund function instead!")
 			}
 
 			if((! grepl("formula", method)) & (! method %in% c("maaslin"))){
@@ -1409,17 +1426,20 @@ trans_diff <- R6Class(classname = "trans_diff",
 							use_data$Value <- 1 - use_data$qvalue
 							ylab_title <- "1 - qvalue"
 						}else{
-							if(method != "anova"){
+							if(! method %in% c("anova", "")){
 								use_data %<>% .[.$P.adj < 0.05, ]
 								use_data$Value <- 1 - use_data$P.adj
 								ylab_title <- "1 - P.adjust"
 							}else{
-								stop("This function can not be used to ", method," currently!")
+								if(method == "anova"){
+									stop("This function can not be used to ", method," currently!")
+								}
 							}
 						}
 					}
 				}
-				if(!method %in% c("lefse", "rf")){
+				}
+				if(!method %in% c("lefse", "rf", "")){
 					if(length(unique(use_data$Comparison)) > 1){
 						# make sure the Group not replicated for multiple comparisions
 						if(is.null(select_group)){
@@ -1449,8 +1469,14 @@ trans_diff <- R6Class(classname = "trans_diff",
 					}
 					sel_num <- 1:sel_num
 				}
-				if(length(sel_num) > nrow(use_data)){
-					sel_num <- 1:nrow(use_data)
+				if(length(sel_num) == 0){
+					stop("No available data can be used to show! Please check the use_number parameter!")
+				}
+				if(any(sel_num > nrow(use_data)) || any(sel_num < 1)){
+					sel_num <- sel_num[sel_num >= 1 & sel_num <= nrow(use_data)]
+					if(length(sel_num) == 0){
+						stop("No available data can be used to show! Please check the use_number parameter!")
+					}
 				}
 				use_data %<>% .[sel_num, ]
 				if("Group" %in% colnames(use_data)){
@@ -1538,7 +1564,6 @@ trans_diff <- R6Class(classname = "trans_diff",
 					p <- p + ggplot_xtext_anglesize(xtext_angle = xtext_angle, xtext_size = xtext_size)
 				}
 				p
-				}
 			}else{
 				# heatmap for multi-factor
 				message("Perform heatmap instead of bar plot as formula is found ...")
