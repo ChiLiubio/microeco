@@ -436,7 +436,8 @@ microtable <- R6Class(classname = "microtable",
 				stop("Provided parameter group must be a column name of sample_table !")
 			}
 			otu_table_new <- rowsum(t(otu_table), as.factor(as.character(sample_table[, group]))) %>% t %>% as.data.frame
-			sample_table_new <- data.frame(SampleID = unique(as.character(sample_table[, group]))) %>% `row.names<-`(.[,1])
+			# use the column order of the merged abundance table so that sample_table and otu_table are consistent
+			sample_table_new <- data.frame(SampleID = colnames(otu_table_new)) %>% `row.names<-`(.[,1])
 			microtable$new(
 				sample_table = sample_table_new, 
 				otu_table = otu_table_new, 
@@ -487,6 +488,9 @@ microtable <- R6Class(classname = "microtable",
 				`row.names<-`(.$Display)
 			rownames(new_abund) <- name1[rownames(new_abund), "otuname"]
 			new_tax <- tax[rownames(new_abund), , drop = FALSE]
+			if(!is.null(self$phylo_tree) || !is.null(self$rep_fasta)){
+				message("The phylo_tree and rep_fasta are not retained after merging taxa ...")
+			}
 			microtable$new(sample_table = sampleinfo, otu_table = new_abund, tax_table = new_tax, auto_tidy = self$auto_tidy)
 		},
 		#' @description
@@ -777,7 +781,10 @@ microtable <- R6Class(classname = "microtable",
 				}
 			}
 			if("Pielou" %in% use_measures){
-				outlist <- c(outlist, list(pielou = vegan::diversity(OTU, index = "shannon")/log(vegan::specnumber(OTU))))
+				pielou_value <- vegan::diversity(OTU, index = "shannon")/log(vegan::specnumber(OTU))
+				# Pielou is undefined for a single-species sample (0/0); use NA instead of NaN
+				pielou_value[is.nan(pielou_value)] <- NA
+				outlist <- c(outlist, list(pielou = pielou_value))
 			}
 			if("Coverage" %in% use_measures){
 				outlist <- c(outlist, list(coverage = private$goods(OTU)))
@@ -848,6 +855,7 @@ microtable <- R6Class(classname = "microtable",
 				}
 				eco_table_use <- eco_table
 				if(i == "aitchison" && any(eco_table_use == 0)){
+					message("Zeros detected in the otu_table; a pseudocount of 1 is added to all values for the aitchison distance calculation ...")
 					eco_table_use <- eco_table_use + 1
 				}
 				res[[i]] <- as.matrix(vegan::vegdist(eco_table_use, method = i, binary = binary_use, ...))
