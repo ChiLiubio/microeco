@@ -28,29 +28,37 @@ t1$cal_ordination(method = "PCoA")
 ## Method `trans_beta$plot_ordination`
 ## ------------------------------------------------
 
+\donttest{
 t1$plot_ordination(plot_type = "point")
 t1$plot_ordination(plot_color = "Group", plot_shape = "Group", plot_type = "point")
 t1$plot_ordination(plot_color = "Group", plot_type = c("point", "ellipse"))
 t1$plot_ordination(plot_color = "Group", plot_type = c("point", "centroid"), 
 	  centroid_segment_linetype = 1)
+}
 
 ## ------------------------------------------------
 ## Method `trans_beta$cal_manova`
 ## ------------------------------------------------
 
+\donttest{
 t1$cal_manova(manova_all = TRUE)
+}
 
 ## ------------------------------------------------
 ## Method `trans_beta$cal_anosim`
 ## ------------------------------------------------
 
+\donttest{
 t1$cal_anosim()
+}
 
 ## ------------------------------------------------
 ## Method `trans_beta$cal_betadisper`
 ## ------------------------------------------------
 
+\donttest{
 t1$cal_betadisper()
+}
 
 ## ------------------------------------------------
 ## Method `trans_beta$cal_group_distance`
@@ -80,7 +88,9 @@ t1$plot_group_distance()
 ## Method `trans_beta$plot_clustering`
 ## ------------------------------------------------
 
+\donttest{
 t1$plot_clustering(group = "Group", replace_name = c("Saline", "Type"))
+}
 }
 \section{Methods}{
 \subsection{Public methods}{
@@ -342,11 +352,13 @@ Default NULL means using the \code{taxa_level} parameter in the previous \code{c
 }
 \subsection{Examples}{
 \if{html}{\out{<div class="r example copy">}}
-\preformatted{t1$plot_ordination(plot_type = "point")
+\preformatted{\donttest{
+t1$plot_ordination(plot_type = "point")
 t1$plot_ordination(plot_color = "Group", plot_shape = "Group", plot_type = "point")
 t1$plot_ordination(plot_color = "Group", plot_type = c("point", "ellipse"))
 t1$plot_ordination(plot_color = "Group", plot_type = c("point", "centroid"), 
 	  centroid_segment_linetype = 1)
+}
 }
 \if{html}{\out{</div>}}
 
@@ -410,7 +422,9 @@ If the user wants to use parameter \code{by}, please set \code{by_auto_set = FAL
 }
 \subsection{Examples}{
 \if{html}{\out{<div class="r example copy">}}
-\preformatted{t1$cal_manova(manova_all = TRUE)
+\preformatted{\donttest{
+t1$cal_manova(manova_all = TRUE)
+}
 }
 \if{html}{\out{</div>}}
 
@@ -456,7 +470,9 @@ Only available when \code{paired = TRUE}.}
 }
 \subsection{Examples}{
 \if{html}{\out{<div class="r example copy">}}
-\preformatted{t1$cal_anosim()
+\preformatted{\donttest{
+t1$cal_anosim()
+}
 }
 \if{html}{\out{</div>}}
 
@@ -490,7 +506,9 @@ The pairwise comparison is always performed, so the \code{pairwise} parameter is
 }
 \subsection{Examples}{
 \if{html}{\out{<div class="r example copy">}}
-\preformatted{t1$cal_betadisper()
+\preformatted{\donttest{
+t1$cal_betadisper()
+}
 }
 \if{html}{\out{</div>}}
 
@@ -656,7 +674,9 @@ Options include "none", "left", "right", "bottom" and "top".}
 }
 \subsection{Examples}{
 \if{html}{\out{<div class="r example copy">}}
-\preformatted{t1$plot_clustering(group = "Group", replace_name = c("Saline", "Type"))
+\preformatted{\donttest{
+t1$plot_clustering(group = "Group", replace_name = c("Saline", "Type"))
+}
 }
 \if{html}{\out{</div>}}
 

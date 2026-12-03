@@ -331,11 +331,13 @@ trans_beta <- R6Class(classname = "trans_beta",
 		#' @param loading_text_italic default FALSE; whether using italic for the taxa text. Only available when \code{loading_arrow = TRUE}.
 		#' @return \code{ggplot}.
 		#' @examples
+		#' \donttest{
 		#' t1$plot_ordination(plot_type = "point")
 		#' t1$plot_ordination(plot_color = "Group", plot_shape = "Group", plot_type = "point")
 		#' t1$plot_ordination(plot_color = "Group", plot_type = c("point", "ellipse"))
 		#' t1$plot_ordination(plot_color = "Group", plot_type = c("point", "centroid"), 
 		#' 	  centroid_segment_linetype = 1)
+		#' }
 		plot_ordination = function(
 			plot_type = "point", 
 			choices = c(1, 2), 
@@ -567,7 +569,9 @@ trans_beta <- R6Class(classname = "trans_beta",
 		#' @param ... parameters passed to \code{adonis2} function of \code{vegan} package.
 		#' @return \code{res_manova} stored in object with \code{data.frame} class.
 		#' @examples
+		#' \donttest{
 		#' t1$cal_manova(manova_all = TRUE)
+		#' }
 		cal_manova = function(
 			manova_all = TRUE,
 			manova_set = NULL,
@@ -653,7 +657,9 @@ trans_beta <- R6Class(classname = "trans_beta",
 		#' @param ... parameters passed to \code{anosim} function of \code{vegan} package.
 		#' @return \code{res_anosim} stored in object with \code{data.frame} class.
 		#' @examples
+		#' \donttest{
 		#' t1$cal_anosim()
+		#' }
 		cal_anosim = function(
 			paired = FALSE,
 			group = NULL,
@@ -712,7 +718,9 @@ trans_beta <- R6Class(classname = "trans_beta",
 		#' @param ... parameters passed to \code{betadisper} function.
 		#' @return \code{res_betadisper} stored in object.
 		#' @examples
+		#' \donttest{
 		#' t1$cal_betadisper()
+		#' }
 		cal_betadisper = function(group = NULL, permutest_args = list(), ...){
 			if(is.null(self$use_matrix)){
 				stop("Please recreate the object and set the parameter measure !")
@@ -898,7 +906,9 @@ trans_beta <- R6Class(classname = "trans_beta",
 		#'   Options include "none", "left", "right", "bottom" and "top".
 		#' @return \code{ggplot}.
 		#' @examples
+		#' \donttest{
 		#' t1$plot_clustering(group = "Group", replace_name = c("Saline", "Type"))
+		#' }
 		plot_clustering = function(
 			color_values = RColorBrewer::brewer.pal(8, "Dark2"), 
 			measure = NULL, 
