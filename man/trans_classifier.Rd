@@ -202,7 +202,8 @@ data.frame denotes other customized input. See the following available options:
 
 \item{\code{n.cores}}{default 1; the number of CPU threads used in the model training and the feature selection. 
 The parallel backend of the foreach package is registered only temporarily during the computation and the 
-original backend is restored afterwards, so that the global parallel setting is not permanently changed.}
+original backend is restored afterwards when it is a doParallel-family backend, so that the global parallel 
+setting is not permanently changed.}
 }
 \if{html}{\out{</div>}}
 }

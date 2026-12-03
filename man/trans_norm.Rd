@@ -73,7 +73,7 @@ Normalization/transformation methods.
   method = "rarefy",
   sample.size = NULL,
   rngseed = 123,
-  replace = TRUE,
+  replace = FALSE,
   pseudocount = 1,
   intersect.no = 10,
   ct.min = 1,
@@ -163,7 +163,8 @@ For "SRS" method, this parameter is passed to \code{Cmin} parameter of \code{SRS
 
 \item{\code{rngseed}}{default 123; random seed. Available when method = "rarefy" or "SRS".}
 
-\item{\code{replace}}{default TRUE; see \code{\link{sample}} for the random sampling; Available when \code{method = "rarefy"}.}
+\item{\code{replace}}{default FALSE; see \code{\link{sample}} for the random sampling; Available when \code{method = "rarefy"}.
+\code{FALSE} denotes the classical rarefaction without replacement.}
 
 \item{\code{pseudocount}}{default 1; add pseudocount for those features with 0 abundance when \code{method = "clr"}.}
 
