@@ -214,7 +214,7 @@ trans_rarefy <- R6Class(classname = "trans_rarefy",
 					sample_info <- sample_info[, -which(colnames(sample_info) == "SampleID"), drop = FALSE]
 				}
 				sample_info <- data.frame(SampleID = rownames(sample_info), sample_info, stringsAsFactors = FALSE) %>% dropallfactors
-				rarefy_data <- merge(rarefy_data, sample_info, by = "SampleID")
+				rarefy_data <- merge(rarefy_data, sample_info, by = "SampleID", suffixes = c("", ".sample"))
 				if(! color %in% colnames(rarefy_data)){
 					stop("The parameter color = '", color, "' is not found in the sample_table of the object! Available columns: ", 
 						paste0(colnames(self$dataset$sample_table), collapse = ", "), " ...")

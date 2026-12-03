@@ -177,9 +177,16 @@ trans_phylo <- R6::R6Class(
 							groups   <- unique(self$group_info$Group)
 							n_groups <- length(groups)
 							if(!is.vector(color_palette)) stop("Input color_palette must be a vector!")
-							if(length(color_palette) < n_groups) stop("Input color_palette is not enough!", n_groups, " is need!")
+							if(length(color_palette) < n_groups) stop("Input color_palette is not enough! ", n_groups, " colors are needed!")
 							if(is.null(names(color_palette))){
+								color_palette <- color_palette[seq_len(n_groups)]
 								names(color_palette) <- groups
+							}else{
+								missing_names <- setdiff(groups, names(color_palette))
+								if(length(missing_names) > 0){
+									stop("The names of the input color_palette do not cover all groups! Missing: ", paste(missing_names, collapse = ", "))
+								}
+								color_palette <- color_palette[groups]
 							}
 						}
 						self$color_palette <- color_palette
@@ -586,6 +593,9 @@ trans_phylo <- R6::R6Class(
                                 # Categorical -> color band
                                 # Sanitize empty strings: always convert to NA first (safe even when
                                 # na_replace is NULL — avoids deleting rows by assigning NULL to a subset).
+                                # as.character is necessary for factor input; otherwise assigning a new
+                                # string such as na_replace to a factor produces NA with a warning.
+                                sub_df$value <- as.character(sub_df$value)
                                 sub_df$value[sub_df$value == ""] <- NA_character_
 
                                 # NA handling strategy:

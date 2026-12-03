@@ -29,8 +29,7 @@ trans_mst <- R6Class(classname = "trans_mst",
                 #' t1 <- trans_mst$new(dataset = soil_microb, env_col = "Compartment")
                 #' }
                 initialize = function(dataset = NULL, env_col = NULL, filter_thres = 0) {
-                        microeco:::check_microtable(dataset)
-                        use_dataset <- microeco::clone(dataset)
+                        use_dataset <- microeco:::check_microtable(dataset)
                         if(filter_thres > 0){
                                 use_dataset$filter_taxa(rel_abund = filter_thres)
                         }

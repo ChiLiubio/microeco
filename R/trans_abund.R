@@ -55,7 +55,7 @@ trans_abund <- R6Class(classname = "trans_abund",
 			high_level = NULL,
 			high_level_fix_nsub = NULL
 			){
-			check_microtable(dataset)
+			dataset <- check_microtable(dataset)
 			check_taxa_abund(dataset)
 			if(! taxrank %in% names(dataset$taxa_abund)){
 				stop("The input taxrank: ", taxrank, " is not found! Please check it!")

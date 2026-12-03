@@ -80,7 +80,10 @@ check_microtable <- function(obj){
 	if(! inherits(obj, "microtable")){
 		stop("The input dataset must be microtable object! Please check it!")
 	}
+	# work on a clone so that the user's object is not modified in place (R6 reference semantics)
+	obj <- clone(obj)
 	obj$tidy_dataset()
+	obj
 }
 
 # check taxonomic level: obj either microtable object or taxonomic table

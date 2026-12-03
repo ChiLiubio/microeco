@@ -33,8 +33,7 @@ trans_nullmodel <- R6Class(classname = "trans_nullmodel",
 			add_data = NULL,
 			complete_na = FALSE
 			){
-			check_microtable(dataset)
-			use_set <- clone(dataset)
+			use_set <- check_microtable(dataset)
 			if(!is.null(group)){
 				if(!group %in% colnames(use_set$sample_table)){
 					stop("Provided group parameter is not the colname of sample_table!")

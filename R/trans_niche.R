@@ -109,8 +109,7 @@ trans_niche <- R6Class(classname = "trans_niche",
                 #' t1 <- trans_niche$new(dataset = dataset)
                 #' }
                 initialize = function(dataset = NULL, filter_thres = 0, env_cols = NULL, add_data = NULL, taxa_level = NULL, taxa_name = NULL) {
-                        microeco:::check_microtable(dataset)
-                        use_dataset <- microeco::clone(dataset)
+                        use_dataset <- microeco:::check_microtable(dataset)
                         
                         if(filter_thres > 0){
                                 use_dataset$filter_taxa(rel_abund = filter_thres)
@@ -639,6 +638,9 @@ trans_niche <- R6Class(classname = "trans_niche",
                         # check sample matching
                         if(!all(rownames(env_data) == rownames(rel_abund))){
                                 common_samples <- intersect(rownames(env_data), rownames(rel_abund))
+                                if(length(common_samples) == 0){
+                                        stop("No common samples between environmental data and abundance data!")
+                                }
                                 env_data <- env_data[common_samples, , drop = FALSE]
                                 rel_abund <- rel_abund[common_samples, , drop = FALSE]
                         }

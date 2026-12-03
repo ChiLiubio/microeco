@@ -24,7 +24,7 @@ trans_beta <- R6Class(classname = "trans_beta",
 			measure = NULL, 
 			group = NULL
 			){
-			check_microtable(dataset)
+			dataset <- check_microtable(dataset)
 			if(!is.null(measure)){
 				if(is.vector(measure)){
 					if(length(measure) > 1){
