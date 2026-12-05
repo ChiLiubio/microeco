@@ -45,7 +45,8 @@ devtools::install_github("ChiLiubio/microeco")
 
 The [MecoToolkit](https://mecotoolkit.com/) app has been released for interactive microbiome data analysis on the local computer (https://mecotoolkit.com/). 
 Install the app to access all its features, along with other microbiome analysis methods not covered in microeco package. 
-No package/resource configuration is required.
+No package/resource configuration is required. 
+For more details on the project architecture, skills, and other information, please refer to the repository README (https://github.com/ChiLiubio/MecoToolkit).
 
 
 ## Tutorial
