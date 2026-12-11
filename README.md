@@ -4,26 +4,23 @@ An R package for downstream analysis of microbiome omics data
 
 [![CRAN](https://www.r-pkg.org/badges/version/microeco)](https://cran.r-project.org/web/packages/microeco/index.html)
 [![CRAN](https://cranlogs.r-pkg.org/badges/grand-total/microeco)](https://cran.r-project.org/web/packages/microeco/index.html)
-<a href="https://mecotoolkit.com"><img src="https://img.shields.io/badge/APP-MecoToolkit-blue?style=flat-square" alt="APP: MecoToolkit"></a>
-<a href="https://mecotoolkit.com"><img src="https://img.shields.io/badge/website-mecotoolkit.com-0b8f6a?style=flat-square" alt="Website"></a>
+<a href="https://mecotoolkit.com"><img src="https://img.shields.io/badge/APP-MecoToolkit-orange?style=flat-square" alt="APP: MecoToolkit"></a>
+<a href="https://mecotoolkit.com"><img src="https://img.shields.io/badge/website-mecotoolkit.com-6f42c1?style=flat-square" alt="Website"></a>
 
-## Main Features
-  + R6 Class to store and analyze data
-  + Data preprocessing and normalization
-  + Abundance/Composition visualization
-  + Phylogenetic tree visualization
-  + Niche analysis
-  + Alpha diversity
-  + Beta diversity
-  + Differential abundance test
-  + Machine learning
-  + Null model analysis
-  + Network analysis
-  + Environmental data analysis
-  + Functional prediction
-  + Microbial source tracking analysis
-  + Metabolites analysis
-  + Multi-omics data integration analysis
+
+Current analysis modules cover data preprocessing and normalization, abundance and composition visualization, 
+phylogenetic tree visualization, niche analysis, alpha and beta diversity, 
+differential abundance testing, machine learning, null model analysis, network analysis, 
+environmental data analysis, functional prediction, microbial source tracking, metabolite analysis, and multi-omics integration, among others.
+
+
+## MecoToolkit: Interactive analysis app based on the microeco package
+
+The [MecoToolkit](https://mecotoolkit.com/) app has been released for interactive microbiome data analysis on the local computer (https://mecotoolkit.com/). 
+Install the app to access all its features, along with other microbiome analysis methods not covered in microeco package. 
+No package/resource configuration is required. 
+For more details on the project architecture, skills, and other information, please refer to the repository README (https://github.com/ChiLiubio/MecoToolkit).
+
 
 ## Install microeco in R
 
@@ -41,13 +38,6 @@ Or install the latest development version from Github.
 install.packages("devtools")
 devtools::install_github("ChiLiubio/microeco")
 ```
-
-## MecoToolkit: Interactive analysis app based on the microeco package
-
-The [MecoToolkit](https://mecotoolkit.com/) app has been released for interactive microbiome data analysis on the local computer (https://mecotoolkit.com/). 
-Install the app to access all its features, along with other microbiome analysis methods not covered in microeco package. 
-No package/resource configuration is required. 
-For more details on the project architecture, skills, and other information, please refer to the repository README (https://github.com/ChiLiubio/MecoToolkit).
 
 
 ## Tutorial
