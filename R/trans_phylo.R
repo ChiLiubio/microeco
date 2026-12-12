@@ -223,6 +223,12 @@ trans_phylo <- R6::R6Class(
                 #' @param legend_position legend position, default "right"
                 #' @param legend_font_size legend font size, default 3.5
                 #' @param theme_base base theme, default ggtree::theme_tree2()
+                #' @param inner_blank numeric, fraction of the maximum tree radius used as the
+                #'   inner blank (central hole) for fan/circular/radial layouts, default 0
+                #'   (no blank). For example, 0.25 leaves a central hole of 25% of the radius.
+                #'   It is implemented by setting the x lower limit to
+                #'   \code{-max(tree x) * inner_blank}. For rectangular layouts it only adds
+                #'   left margin; it is not meaningful for unrooted layouts.
                 #' @return ggtree plot object
                 #' @examples
                 #' \dontrun{
@@ -235,7 +241,8 @@ trans_phylo <- R6::R6Class(
                 #'   tip_point_shape    = 21,
                 #'   tip_point_stroke   = 0.1,
                 #'   tip_point_alpha    = 0.80,
-                #'   legend_title       = "Phylum"
+                #'   legend_title       = "Phylum",
+                #'   inner_blank        = 0.25
                 #' )
                 #' }
                 plot_tree = function(layout               = "fan",
@@ -255,9 +262,13 @@ trans_phylo <- R6::R6Class(
 									 legend_title         = NULL,
 									 legend_position      = "right",
 									 legend_font_size     = 3.5,
-									 theme_base           = NULL) {
+									 theme_base           = NULL,
+										 inner_blank          = 0) {
 
                         self$params$open_angle <- open_angle
+                        if (length(inner_blank) != 1 || !is.finite(inner_blank) || inner_blank < 0) {
+                                stop("inner_blank must be a single non-negative numeric value.")
+                        }
 
                         # --- Build base ggtree object ---
                         # ggtree's internal stat_tree() requires lowercase 'group' for branch coloring.
@@ -380,6 +391,18 @@ trans_phylo <- R6::R6Class(
                                 panel.background   = ggplot2::element_blank(),
                                 plot.background    = ggplot2::element_rect(fill = "white", color = NA)
                                 )
+
+                        # --- Inner blank (central hole) for polar layouts ---
+                        if (inner_blank > 0) {
+                                if (private$is_unrooted_layout(p$data)) {
+                                        warning("inner_blank is not meaningful for unrooted layouts and is ignored.")
+                                } else if ("x" %in% colnames(p$data)) {
+                                        tree_xmax <- max(p$data$x, na.rm = TRUE)
+                                        if (is.finite(tree_xmax) && tree_xmax > 0) {
+                                                p <- p + ggplot2::xlim(-tree_xmax * inner_blank, NA)
+                                        }
+                                }
+                        }
 
                         self$plot_obj <- p
                         message(sprintf("Tree plotted (layout: %s). Use $add_ring() to add outer annotations.", layout))

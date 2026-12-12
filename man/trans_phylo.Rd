@@ -116,7 +116,8 @@ pviz$plot_tree(
   tip_point_shape    = 21,
   tip_point_stroke   = 0.1,
   tip_point_alpha    = 0.80,
-  legend_title       = "Phylum"
+  legend_title       = "Phylum",
+  inner_blank        = 0.25
 )
 }
 
@@ -429,7 +430,8 @@ Draw a phylogenetic tree (publication grade)
   legend_title = NULL,
   legend_position = "right",
   legend_font_size = 3.5,
-  theme_base = NULL
+  theme_base = NULL,
+  inner_blank = 0
 )}\if{html}{\out{</div>}}
 }
 
@@ -471,6 +473,13 @@ Draw a phylogenetic tree (publication grade)
 \item{\code{legend_font_size}}{legend font size, default 3.5}
 
 \item{\code{theme_base}}{base theme, default ggtree::theme_tree2()}
+
+\item{\code{inner_blank}}{numeric, fraction of the maximum tree radius used as the
+inner blank (central hole) for fan/circular/radial layouts, default 0
+(no blank). For example, 0.25 leaves a central hole of 25% of the radius.
+It is implemented by setting the x lower limit to
+\code{-max(tree x) * inner_blank}. For rectangular layouts it only adds
+left margin; it is not meaningful for unrooted layouts.}
 }
 \if{html}{\out{</div>}}
 }
@@ -489,7 +498,8 @@ pviz$plot_tree(
   tip_point_shape    = 21,
   tip_point_stroke   = 0.1,
   tip_point_alpha    = 0.80,
-  legend_title       = "Phylum"
+  legend_title       = "Phylum",
+  inner_blank        = 0.25
 )
 }
 }
@@ -857,8 +867,8 @@ Fill the background sectors of groups or clades behind the tree.
   group_col = NULL,
   node = NULL,
   colors = NULL,
-  alpha = 0.3,
-  extend = 0.3,
+  alpha = 0.2,
+  extend = 0.02,
   xmin = c("root", "tip"),
   xmax = NULL,
   border = NA
@@ -879,10 +889,10 @@ ignored and each node defines one background sector.}
 palette of the object (self$color_palette), so the background matches branch
 and tip colors. A single color is recycled.}
 
-\item{\code{alpha}}{numeric, transparency of the background, default 0.3}
+\item{\code{alpha}}{numeric, transparency of the background, default 0.2}
 
 \item{\code{extend}}{numeric, extend the background beyond the outermost tree x by this
-fraction of the tree x range, default 0.3 (i.e. xmax = max(tree x) * 1.3)}
+fraction of the tree x range, default 0.02 (i.e. xmax = max(tree x) * 1.02)}
 
 \item{\code{xmin}}{character, "root" (default) starts the sector at the root/center;
 "tip" starts at the outermost tip x of each group, filling only the space
