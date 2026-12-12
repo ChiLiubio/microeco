@@ -2,7 +2,8 @@
 #'
 #' @description
 #'   Publication-grade phylogenetic tree visualization built on ggtree package (DOI: 10.1002/imt2.56), designed for the microtable object. 
-#'   Supports group-based branch/tip coloring (with full clade coloring via groupOTU) and multi-layer outer ring annotations.
+#'   Supports group-based branch/tip coloring (with full clade coloring via groupOTU),
+#'   group-wise clade background sectors, and multi-layer outer ring annotations.
 #'
 #' @export
 trans_phylo <- R6::R6Class(
@@ -937,11 +938,16 @@ trans_phylo <- R6::R6Class(
                 # =======================================================================
                 # add_highlight_clade: Highlight a specified clade
                 # =======================================================================
-                #' @description Add highlight background to a specified clade
+                #' @description Add highlight background to a specified clade.
+                #'   In rectangular/fan/circular/radial layouts, the highlight is drawn as a
+                #'   rectangle (rectangular) or an annular sector (polar) extending from the node
+                #'   x position to the outer edge of the tree plus \code{extend}. In unrooted
+                #'   layouts, ggtree's encircling highlight is used instead.
                 #' @param node node number (can be found in $plot_obj$data)
                 #' @param fill highlight fill color, default "steelblue"
                 #' @param alpha transparency, default 0.3
-                #' @param extend extend amount, default 0.15
+                #' @param extend numeric, extend the highlight beyond the outermost tree x by this
+                #'   fraction of the tree x range, default 0.15
                 #' @return updated plot
                 #' @examples
                 #' \dontrun{
@@ -953,14 +959,270 @@ trans_phylo <- R6::R6Class(
 												alpha  = 0.3,
 												extend = 0.15) {
                         if (is.null(self$plot_obj)) stop("No plot object found.")
+                        if (length(node) != 1) stop("node must be a single node ID.")
+                        if (length(alpha) != 1 || !is.finite(alpha) || alpha < 0 || alpha > 1) {
+                                stop("alpha must be a single numeric value between 0 and 1.")
+                        }
+                        if (length(extend) != 1 || !is.finite(extend)) {
+                                stop("extend must be a single finite numeric value.")
+                        }
 
-                        self$plot_obj <- self$plot_obj +
-                                ggtree::geom_highlight(
-                                node     = node,
-                                fill     = fill,
-                                alpha    = alpha,
-                                extend   = extend
+                        td <- self$plot_obj$data
+                        required_cols <- c("node", "parent", "label", "isTip", "x", "y")
+                        if (!all(required_cols %in% colnames(td))) {
+                                stop("The current plot does not contain standard tree data.")
+                        }
+
+                        # unrooted layouts: use ggtree's encircling highlight
+                        if (private$is_unrooted_layout(td)) {
+                                self$plot_obj <- self$plot_obj +
+                                        ggtree::geom_highlight(
+                                                node  = node,
+                                                fill  = fill,
+                                                alpha = alpha,
+                                                type  = "encircle"
+                                        )
+                                return(invisible(self))
+                        }
+
+                        tips <- private$get_descendant_tips(td, node)
+                        if (length(tips) == 0) stop("No descendant tips found for the provided node.")
+                        tip_y <- td$y[match(tips, td$label)]
+                        runs <- private$split_tip_runs(tip_y)
+                        if (length(runs) == 0) stop("No valid tip positions found for the provided node.")
+
+                        node_x <- td$x[match(node, td$node)]
+                        if (length(node_x) == 0 || is.na(node_x)) node_x <- min(td$x, na.rm = TRUE)
+                        xmax_val <- max(td$x, na.rm = TRUE) * (1 + extend)
+
+                        bg <- do.call(rbind, lapply(runs, function(run) {
+                                data.frame(
+                                        xmin = node_x,
+                                        xmax = xmax_val,
+                                        ymin = min(run) - 0.5,
+                                        ymax = max(run) + 0.5,
+                                        stringsAsFactors = FALSE
+                                )
+                        }))
+
+                        bg_layer <- ggplot2::geom_rect(
+                                data        = bg,
+                                mapping     = ggplot2::aes(xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax),
+                                inherit.aes = FALSE,
+                                fill        = fill,
+                                alpha       = alpha,
+                                color       = NA,
+                                show.legend = FALSE
                         )
+                        # insert behind existing layers so that branches and tips remain visible
+                        self$plot_obj$layers <- c(list(bg_layer), self$plot_obj$layers)
+                        invisible(self)
+                },
+
+                # =======================================================================
+                # add_clade_background: Fill group/clade sectors behind the tree
+                # =======================================================================
+                #' @description Fill the background sectors of groups or clades behind the tree.
+                #'   For fan/circular/radial layouts, each group is drawn as an annular sector;
+                #'   for rectangular layouts, each group is drawn as a horizontal background band.
+                #'   The layers are inserted behind all existing layers, so branches, tip points,
+                #'   labels and outer rings stay visible.
+                #' @param group_col string, taxonomic rank used to define groups. Default NULL uses
+                #'   the group_col stored in the object (the same groups as branch/tip colors).
+                #'   When another column name is provided, groups are read from tax_table.
+                #' @param node numeric vector, optional clade node IDs. When provided, group_col is
+                #'   ignored and each node defines one background sector.
+                #' @param colors color vector for the groups/clades. Default NULL uses the color
+                #'   palette of the object (self$color_palette), so the background matches branch
+                #'   and tip colors. A single color is recycled.
+                #' @param alpha numeric, transparency of the background, default 0.2
+                #' @param extend numeric, extend the background beyond the outermost tree x by this
+                #'   fraction of the tree x range, default 0.02 (i.e. xmax = max(tree x) * 1.02)
+                #' @param xmin character, "root" (default) starts the sector at the root/center;
+                #'   "tip" starts at the outermost tip x of each group, filling only the space
+                #'   outside the clade.
+                #' @param xmax NULL (default, computed from extend), a single numeric value, or
+                #'   "panel" to use the current panel x range (useful after adding outer rings).
+                #' @param border border color of the sectors, default NA
+                #' @return updated plot
+                #' @examples
+                #' \dontrun{
+                #' pviz$plot_tree(layout = "fan", open_angle = 30)
+                #' pviz$add_clade_background(alpha = 0.3, extend = 0.35)
+                #' # only fill the space outside the clades
+                #' pviz$add_clade_background(alpha = 0.3, xmin = "tip")
+                #' # highlight custom clades
+                #' pviz$add_clade_background(node = c(15, 22), colors = c("red", "blue"))
+                #' }
+                add_clade_background = function(group_col = NULL,
+						node      = NULL,
+						colors    = NULL,
+						alpha     = 0.2,
+						extend    = 0.02,
+						xmin      = c("root", "tip"),
+						xmax      = NULL,
+						border    = NA) {
+                        if (is.null(self$plot_obj)) {
+                                stop("No plot object found. Please run $plot_tree() first.")
+                        }
+                        xmin <- match.arg(xmin)
+                        if (length(alpha) != 1 || !is.finite(alpha) || alpha < 0 || alpha > 1) {
+                                stop("alpha must be a single numeric value between 0 and 1.")
+                        }
+                        if (length(extend) != 1 || !is.finite(extend)) {
+                                stop("extend must be a single finite numeric value.")
+                        }
+                        td <- self$plot_obj$data
+                        required_cols <- c("node", "parent", "label", "isTip", "x", "y")
+                        if (!all(required_cols %in% colnames(td))) {
+                                stop("The current plot does not contain standard tree data.")
+                        }
+                        if (private$is_unrooted_layout(td)) {
+                                stop("add_clade_background() does not support unrooted layouts ",
+                                        "(unrooted/equal_angle/daylight). Please use a rectangular, fan, circular or radial layout.")
+                        }
+
+                        tip_df <- as.data.frame(td[td$isTip, c("label", "x", "y"), drop = FALSE])
+                        tip_df <- tip_df[!is.na(tip_df$y), , drop = FALSE]
+                        if (nrow(tip_df) == 0) stop("No tip data found in the current plot.")
+
+                        # ---------- define clades ----------
+                        clade_list <- list()
+                        if (!is.null(node)) {
+                                for (nd in node) {
+                                        tips <- private$get_descendant_tips(td, nd)
+                                        if (length(tips) == 0) {
+                                                warning(sprintf("Node %s has no descendant tips and is skipped.", nd))
+                                                next
+                                        }
+                                        clade_list[[paste0("node_", nd)]] <- tips
+                                }
+                                if (length(clade_list) == 0) stop("No valid clades found for the provided node IDs.")
+                        } else {
+                                gcol <- if (is.null(group_col)) self$group_col else group_col
+                                if (identical(gcol, self$group_col)) {
+                                        grp_df <- self$group_info
+                                } else {
+                                        if (is.null(self$tax_table) || !gcol %in% colnames(self$tax_table)) {
+                                                stop(sprintf("Column '%s' was not found in tax_table.", gcol))
+                                        }
+                                        label_values <- if ("label" %in% colnames(self$tax_table)) {
+                                                as.character(self$tax_table$label)
+                                        } else {
+                                                rownames(self$tax_table)
+                                        }
+                                        grp_df <- data.frame(
+                                                label = label_values,
+                                                Group = as.character(self$tax_table[[gcol]]),
+                                                stringsAsFactors = FALSE
+                                        )
+                                        grp_df$Group[is.na(grp_df$Group) | grp_df$Group == ""] <- "Others"
+                                }
+                                grp_df <- grp_df[grp_df$label %in% tip_df$label, , drop = FALSE]
+                                if (nrow(grp_df) == 0) stop("No tips in the tree match the group mapping.")
+                                groups <- unique(grp_df$Group)
+                                for (g in groups) {
+                                        clade_list[[g]] <- grp_df$label[grp_df$Group == g]
+                                }
+                        }
+
+                        # ---------- colors ----------
+                        clade_names <- names(clade_list)
+                        if (is.null(colors)) {
+                                colors <- self$color_palette[clade_names]
+                                if (is.null(colors) || anyNA(colors)) {
+                                        colors <- scales::hue_pal()(length(clade_names))
+                                        names(colors) <- clade_names
+                                }
+                        } else {
+                                if (is.null(names(colors))) {
+                                        if (length(colors) == 1) {
+                                                colors <- rep(colors, length(clade_names))
+                                        } else if (length(colors) < length(clade_names)) {
+                                                stop("Not enough colors provided for the groups/clades.")
+                                        } else {
+                                                colors <- colors[seq_along(clade_names)]
+                                        }
+                                        names(colors) <- clade_names
+                                } else {
+                                        missing_colors <- setdiff(clade_names, names(colors))
+                                        if (length(missing_colors) > 0) {
+                                                stop("The names of 'colors' do not cover all groups/clades. Missing: ",
+                                                        paste(missing_colors, collapse = ", "))
+                                        }
+                                        colors <- colors[clade_names]
+                                }
+                        }
+                        if (anyNA(colors)) stop("colors must not contain NA.")
+
+                        # ---------- x range ----------
+                        tree_xmin <- min(td$x, na.rm = TRUE)
+                        tree_xmax <- max(td$x, na.rm = TRUE)
+                        if (is.null(xmax)) {
+                                xmax_val <- tree_xmax * (1 + extend)
+                        } else if (is.character(xmax) && length(xmax) == 1 && identical(xmax, "panel")) {
+                                built <- ggplot2::ggplot_build(self$plot_obj)
+                                panel_params <- built$layout$panel_params[[1]]
+                                # polar layouts (fan/circular/radial) store the radial range in r.range,
+                                # whereas rectangular layouts use x.range
+                                if (!is.null(panel_params$r.range)) {
+                                        xmax_val <- panel_params$r.range[2]
+                                } else if (!is.null(panel_params$x.range)) {
+                                        xmax_val <- panel_params$x.range[2]
+                                } else {
+                                        xmax_val <- built$layout$panel_scales_x[[1]]$get_limits()[2]
+                                }
+                                if (length(xmax_val) != 1 || !is.finite(xmax_val)) {
+                                        xmax_val <- tree_xmax * (1 + extend)
+                                }
+                        } else if (is.numeric(xmax) && length(xmax) == 1 && is.finite(xmax)) {
+                                xmax_val <- xmax
+                        } else {
+                                stop("xmax must be NULL, a single finite numeric value, or 'panel'.")
+                        }
+                        if (xmax_val <= tree_xmin) stop("xmax must be larger than the tree xmin.")
+
+                        # ---------- build rectangles ----------
+                        bg_list <- list()
+                        for (g in clade_names) {
+                                tips <- clade_list[[g]]
+                                ys <- tip_df$y[match(tips, tip_df$label)]
+                                ys <- ys[!is.na(ys)]
+                                runs <- private$split_tip_runs(ys)
+                                if (length(runs) == 0) next
+                                for (run in runs) {
+                                        if (xmin == "root") {
+                                                xmin_val <- tree_xmin
+                                        } else {
+                                                run_labels <- tip_df$label[tip_df$y %in% run]
+                                                xmin_val <- max(tip_df$x[match(run_labels, tip_df$label)], na.rm = TRUE)
+                                        }
+                                        bg_list[[length(bg_list) + 1]] <- data.frame(
+                                                xmin  = xmin_val,
+                                                xmax  = xmax_val,
+                                                ymin  = min(run) - 0.5,
+                                                ymax  = max(run) + 0.5,
+                                                color = unname(colors[g]),
+                                                stringsAsFactors = FALSE
+                                        )
+                                }
+                        }
+                        if (length(bg_list) == 0) stop("No background sectors could be generated.")
+                        bg <- do.call(rbind, bg_list)
+
+                        bg_layers <- lapply(unique(bg$color), function(col) {
+                                ggplot2::geom_rect(
+                                        data        = bg[bg$color == col, , drop = FALSE],
+                                        mapping     = ggplot2::aes(xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax),
+                                        inherit.aes = FALSE,
+                                        fill        = col,
+                                        alpha       = alpha,
+                                        color       = border,
+                                        show.legend = FALSE
+                                )
+                        })
+                        # insert behind existing layers so that tree, tips, labels and rings stay visible
+                        self$plot_obj$layers <- c(bg_layers, self$plot_obj$layers)
                         invisible(self)
                 },
 
@@ -1237,6 +1499,38 @@ trans_phylo <- R6::R6Class(
 					names(group_color) <- groups
 
 					return(group_color)
+				},
+				# Get descendant tip labels for a node from the plot data
+				get_descendant_tips = function(td, node) {
+						if (!node %in% td$node) {
+								stop(sprintf("Node %s can not be found in the current tree data.", node))
+						}
+						all_nodes <- node
+						current <- node
+						repeat {
+								children <- td$node[!is.na(td$parent) & td$parent %in% current]
+								children <- setdiff(children, all_nodes)
+								if (length(children) == 0) break
+								all_nodes <- c(all_nodes, children)
+								current <- children
+						}
+						td$label[td$node %in% all_nodes & td$isTip]
+				},
+				# Split tip y positions into contiguous runs
+				split_tip_runs = function(y) {
+						y <- sort(unique(y[!is.na(y)]))
+						if (length(y) == 0) return(list())
+						split(y, cumsum(c(1, diff(y) > 1.001)))
+				},
+				# Check whether the current plot uses an unrooted layout
+				is_unrooted_layout = function(td) {
+						tip_y <- td$y[td$isTip & !is.na(td$y)]
+						n_tips <- length(tip_y)
+						if (n_tips <= 1) return(FALSE)
+						# tree layouts (rectangular/fan/circular/radial) use tip y = 1..n,
+						# whereas unrooted/equal_angle/daylight layouts do not
+						!isTRUE(all.equal(sort(tip_y), seq_len(n_tips)))
+						# (the unrooted check result is returned above)
 			}
         ),
         lock_class = FALSE,

@@ -5,7 +5,8 @@
 \title{trans_phylo class}
 \description{
 Publication-grade phylogenetic tree visualization built on ggtree package (DOI: 10.1002/imt2.56), designed for the microtable object. 
-  Supports group-based branch/tip coloring (with full clade coloring via groupOTU) and multi-layer outer ring annotations.
+  Supports group-based branch/tip coloring (with full clade coloring via groupOTU),
+  group-wise clade background sectors, and multi-layer outer ring annotations.
 }
 \examples{
 
@@ -188,6 +189,19 @@ pviz$add_highlight_clade(node = 150, fill = "steelblue", alpha = 0.3)
 }
 
 ## ------------------------------------------------
+## Method `trans_phylo$add_clade_background`
+## ------------------------------------------------
+
+\dontrun{
+pviz$plot_tree(layout = "fan", open_angle = 30)
+pviz$add_clade_background(alpha = 0.3, extend = 0.35)
+# only fill the space outside the clades
+pviz$add_clade_background(alpha = 0.3, xmin = "tip")
+# highlight custom clades
+pviz$add_clade_background(node = c(15, 22), colors = c("red", "blue"))
+}
+
+## ------------------------------------------------
 ## Method `trans_phylo$add_clade_label`
 ## ------------------------------------------------
 
@@ -245,6 +259,7 @@ print(pviz)
 \item \href{#method-trans_phylo-add_rings_batch}{\code{trans_phylo$add_rings_batch()}}
 \item \href{#method-trans_phylo-add_scale_bar}{\code{trans_phylo$add_scale_bar()}}
 \item \href{#method-trans_phylo-add_highlight_clade}{\code{trans_phylo$add_highlight_clade()}}
+\item \href{#method-trans_phylo-add_clade_background}{\code{trans_phylo$add_clade_background()}}
 \item \href{#method-trans_phylo-add_clade_label}{\code{trans_phylo$add_clade_label()}}
 \item \href{#method-trans_phylo-theme_publication}{\code{trans_phylo$theme_publication()}}
 \item \href{#method-trans_phylo-get_plot}{\code{trans_phylo$get_plot()}}
@@ -785,7 +800,11 @@ pviz$add_scale_bar(x = 0.2, y = 0, label = "0.05")
 \if{html}{\out{<a id="method-trans_phylo-add_highlight_clade"></a>}}
 \if{latex}{\out{\hypertarget{method-trans_phylo-add_highlight_clade}{}}}
 \subsection{Method \code{add_highlight_clade()}}{
-Add highlight background to a specified clade
+Add highlight background to a specified clade.
+  In rectangular/fan/circular/radial layouts, the highlight is drawn as a
+  rectangle (rectangular) or an annular sector (polar) extending from the node
+  x position to the outer edge of the tree plus \code{extend}. In unrooted
+  layouts, ggtree's encircling highlight is used instead.
 \subsection{Usage}{
 \if{html}{\out{<div class="r">}}\preformatted{trans_phylo$add_highlight_clade(
   node,
@@ -804,7 +823,8 @@ Add highlight background to a specified clade
 
 \item{\code{alpha}}{transparency, default 0.3}
 
-\item{\code{extend}}{extend amount, default 0.15}
+\item{\code{extend}}{numeric, extend the highlight beyond the outermost tree x by this
+fraction of the tree x range, default 0.15}
 }
 \if{html}{\out{</div>}}
 }
@@ -816,6 +836,77 @@ updated plot
 \preformatted{\dontrun{
 # Highlight clade at node 150
 pviz$add_highlight_clade(node = 150, fill = "steelblue", alpha = 0.3)
+}
+}
+\if{html}{\out{</div>}}
+
+}
+
+}
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-trans_phylo-add_clade_background"></a>}}
+\if{latex}{\out{\hypertarget{method-trans_phylo-add_clade_background}{}}}
+\subsection{Method \code{add_clade_background()}}{
+Fill the background sectors of groups or clades behind the tree.
+  For fan/circular/radial layouts, each group is drawn as an annular sector;
+  for rectangular layouts, each group is drawn as a horizontal background band.
+  The layers are inserted behind all existing layers, so branches, tip points,
+  labels and outer rings stay visible.
+\subsection{Usage}{
+\if{html}{\out{<div class="r">}}\preformatted{trans_phylo$add_clade_background(
+  group_col = NULL,
+  node = NULL,
+  colors = NULL,
+  alpha = 0.3,
+  extend = 0.3,
+  xmin = c("root", "tip"),
+  xmax = NULL,
+  border = NA
+)}\if{html}{\out{</div>}}
+}
+
+\subsection{Arguments}{
+\if{html}{\out{<div class="arguments">}}
+\describe{
+\item{\code{group_col}}{string, taxonomic rank used to define groups. Default NULL uses
+the group_col stored in the object (the same groups as branch/tip colors).
+When another column name is provided, groups are read from tax_table.}
+
+\item{\code{node}}{numeric vector, optional clade node IDs. When provided, group_col is
+ignored and each node defines one background sector.}
+
+\item{\code{colors}}{color vector for the groups/clades. Default NULL uses the color
+palette of the object (self$color_palette), so the background matches branch
+and tip colors. A single color is recycled.}
+
+\item{\code{alpha}}{numeric, transparency of the background, default 0.3}
+
+\item{\code{extend}}{numeric, extend the background beyond the outermost tree x by this
+fraction of the tree x range, default 0.3 (i.e. xmax = max(tree x) * 1.3)}
+
+\item{\code{xmin}}{character, "root" (default) starts the sector at the root/center;
+"tip" starts at the outermost tip x of each group, filling only the space
+outside the clade.}
+
+\item{\code{xmax}}{NULL (default, computed from extend), a single numeric value, or
+"panel" to use the current panel x range (useful after adding outer rings).}
+
+\item{\code{border}}{border color of the sectors, default NA}
+}
+\if{html}{\out{</div>}}
+}
+\subsection{Returns}{
+updated plot
+}
+\subsection{Examples}{
+\if{html}{\out{<div class="r example copy">}}
+\preformatted{\dontrun{
+pviz$plot_tree(layout = "fan", open_angle = 30)
+pviz$add_clade_background(alpha = 0.3, extend = 0.35)
+# only fill the space outside the clades
+pviz$add_clade_background(alpha = 0.3, xmin = "tip")
+# highlight custom clades
+pviz$add_clade_background(node = c(15, 22), colors = c("red", "blue"))
 }
 }
 \if{html}{\out{</div>}}
