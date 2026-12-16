@@ -1048,6 +1048,8 @@ trans_phylo <- R6::R6Class(
                 #' @description Fill the background sectors of groups or clades behind the tree.
                 #'   For fan/circular/radial layouts, each group is drawn as an annular sector;
                 #'   for rectangular layouts, each group is drawn as a horizontal background band.
+                #'   By default the inner edge follows the tip points, so the branches inside the
+                #'   points remain unfilled; see the xmin argument for other anchors.
                 #'   The layers are inserted behind all existing layers, so branches, tip points,
                 #'   labels and outer rings stay visible.
                 #' @param group_col string, taxonomic rank used to define groups. Default NULL uses
@@ -1061,9 +1063,15 @@ trans_phylo <- R6::R6Class(
                 #' @param alpha numeric, transparency of the background, default 0.2
                 #' @param extend numeric, extend the background beyond the outermost tree x by this
                 #'   fraction of the tree x range, default 0.02 (i.e. xmax = max(tree x) * 1.02)
-                #' @param xmin character, "root" (default) starts the sector at the root/center;
-                #'   "tip" starts at the outermost tip x of each group, filling only the space
-                #'   outside the clade.
+                #' @param xmin character, where the inner edge of the background starts.
+                #'   "point" (default) anchors the inner edge on the tip points of each group,
+                #'   so every sector starts exactly at a drawn point and the branches inside the
+                #'   points stay blank; "clade" starts at the branch point of each maximal pure
+                #'   clade; "root" starts at the root/centre and fills the whole sector;
+                #'   "tip" starts at the outermost tip x of each run (flat inner edge).
+                #' @param connect character, how adjacent tip points are joined when
+                #'   xmin = "point": "step" (default) uses a stepped polyline, "line" uses
+                #'   straight segments between adjacent points.
                 #' @param xmax NULL (default, computed from extend), a single numeric value, or
                 #'   "panel" to use the current panel x range (useful after adding outer rings).
                 #' @param border border color of the sectors, default NA
@@ -1071,9 +1079,14 @@ trans_phylo <- R6::R6Class(
                 #' @examples
                 #' \dontrun{
                 #' pviz$plot_tree(layout = "fan", open_angle = 30)
-                #' pviz$add_clade_background(alpha = 0.3, extend = 0.35)
-                #' # only fill the space outside the clades
-                #' pviz$add_clade_background(alpha = 0.3, xmin = "tip")
+                #' # default: fill outward from the tip points
+                #' pviz$add_clade_background(alpha = 0.3)
+                #' # join adjacent points with straight segments
+                #' pviz$add_clade_background(connect = "line")
+                #' # fill from the branch point of each pure clade
+                #' pviz$add_clade_background(xmin = "clade")
+                #' # fill the whole sector from the root
+                #' pviz$add_clade_background(xmin = "root")
                 #' # highlight custom clades
                 #' pviz$add_clade_background(node = c(15, 22), colors = c("red", "blue"))
                 #' }
@@ -1082,13 +1095,15 @@ trans_phylo <- R6::R6Class(
 						colors    = NULL,
 						alpha     = 0.2,
 						extend    = 0.02,
-						xmin      = c("root", "tip"),
+						xmin      = c("point", "clade", "root", "tip"),
 						xmax      = NULL,
-						border    = NA) {
+						border    = NA,
+						connect   = c("step", "line")) {
                         if (is.null(self$plot_obj)) {
                                 stop("No plot object found. Please run $plot_tree() first.")
                         }
                         xmin <- match.arg(xmin)
+                        connect <- match.arg(connect)
                         if (length(alpha) != 1 || !is.finite(alpha) || alpha < 0 || alpha > 1) {
                                 stop("alpha must be a single numeric value between 0 and 1.")
                         }
@@ -1205,45 +1220,182 @@ trans_phylo <- R6::R6Class(
                         }
                         if (xmax_val <= tree_xmin) stop("xmax must be larger than the tree xmin.")
 
-                        # ---------- build rectangles ----------
+                        # ---------- build background geometry ----------
                         bg_list <- list()
-                        for (g in clade_names) {
-                                tips <- clade_list[[g]]
-                                ys <- tip_df$y[match(tips, tip_df$label)]
-                                ys <- ys[!is.na(ys)]
-                                runs <- private$split_tip_runs(ys)
-                                if (length(runs) == 0) next
-                                for (run in runs) {
-                                        if (xmin == "root") {
+                        poly_list <- list()
+                        tip_group <- NULL
+                        if (xmin %in% c("point", "clade") || !is.null(node)) {
+                                tip_group <- stats::setNames(
+                                        rep(clade_names, lengths(clade_list)),
+                                        unlist(clade_list, use.names = FALSE)
+                                )
+                        }
+                        if (is.null(node) && xmin %in% c("root", "tip")) {
+                                # inner edge at the root or at the outermost tip of each run
+                                for (g in clade_names) {
+                                        tips <- clade_list[[g]]
+                                        ys <- tip_df$y[match(tips, tip_df$label)]
+                                        ys <- ys[!is.na(ys)]
+                                        runs <- private$split_tip_runs(ys)
+                                        if (length(runs) == 0) next
+                                        for (run in runs) {
+                                                if (xmin == "root") {
+                                                        xmin_val <- tree_xmin
+                                                } else {
+                                                        run_labels <- tip_df$label[tip_df$y %in% run]
+                                                        xmin_val <- max(tip_df$x[match(run_labels, tip_df$label)], na.rm = TRUE)
+                                                }
+                                                bg_list[[length(bg_list) + 1]] <- data.frame(
+                                                        xmin  = xmin_val,
+                                                        xmax  = xmax_val,
+                                                        ymin  = min(run) - 0.5,
+                                                        ymax  = max(run) + 0.5,
+                                                        color = unname(colors[g]),
+                                                        stringsAsFactors = FALSE
+                                                )
+                                        }
+                                }
+                        } else if (!is.null(node)) {
+                                # one sector per supplied node; the inner edge depends on xmin
+                                x_by_node <- stats::setNames(td$x, as.character(td$node))
+                                for (nm in names(clade_list)) {
+                                        nd <- as.numeric(sub("^node_", "", nm))
+                                        ysub <- tip_df$y[match(clade_list[[nm]], tip_df$label)]
+                                        ysub <- ysub[!is.na(ysub)]
+                                        if (length(ysub) == 0) next
+                                        if (xmin %in% c("point", "clade")) {
+                                                xmin_val <- unname(x_by_node[as.character(nd)])
+                                        } else if (xmin == "root") {
                                                 xmin_val <- tree_xmin
                                         } else {
-                                                run_labels <- tip_df$label[tip_df$y %in% run]
-                                                xmin_val <- max(tip_df$x[match(run_labels, tip_df$label)], na.rm = TRUE)
+                                                xmin_val <- max(tip_df$x[match(clade_list[[nm]], tip_df$label)], na.rm = TRUE)
                                         }
                                         bg_list[[length(bg_list) + 1]] <- data.frame(
                                                 xmin  = xmin_val,
                                                 xmax  = xmax_val,
-                                                ymin  = min(run) - 0.5,
-                                                ymax  = max(run) + 0.5,
-                                                color = unname(colors[g]),
+                                                ymin  = min(ysub) - 0.5,
+                                                ymax  = max(ysub) + 0.5,
+                                                color = unname(colors[nm]),
                                                 stringsAsFactors = FALSE
                                         )
                                 }
+                        } else if (xmin == "point") {
+                                # inner edge anchored on the tip points themselves
+                                for (g in clade_names) {
+                                        sub <- tip_df[match(clade_list[[g]], tip_df$label), , drop = FALSE]
+                                        sub <- sub[!is.na(sub$y), , drop = FALSE]
+                                        if (nrow(sub) == 0) next
+                                        sub <- sub[order(sub$y), , drop = FALSE]
+                                        if (connect == "step") {
+                                                bg_list[[length(bg_list) + 1]] <- data.frame(
+                                                        xmin  = sub$x,
+                                                        xmax  = xmax_val,
+                                                        ymin  = sub$y - 0.5,
+                                                        ymax  = sub$y + 0.5,
+                                                        color = unname(colors[g]),
+                                                        stringsAsFactors = FALSE
+                                                )
+                                        } else {
+                                                for (run in private$split_tip_runs(sub$y)) {
+                                                        s <- sub[sub$y %in% run, , drop = FALSE]
+                                                        xin <- pmin(s$x, xmax_val)
+                                                        # the polygon starts and ends on the outer edge so that
+                                                        # it never crosses the inner boundary
+                                                        poly_list[[length(poly_list) + 1]] <- data.frame(
+                                                                x = c(xmax_val, min(xin), xin, max(xin), xmax_val),
+                                                                y = c(min(run) - 0.5, min(run) - 0.5, s$y,
+                                                                      max(run) + 0.5, max(run) + 0.5),
+                                                                color = unname(colors[g]),
+                                                                stringsAsFactors = FALSE
+                                                        )
+                                                }
+                                        }
+                                }
+                        } else {
+                                # xmin = "clade": start at the branch point of each pure clade
+                                node_info <- private$compute_node_spans(td, tip_group)
+                                pure_by_node <- stats::setNames(node_info$pure, as.character(node_info$node))
+                                x_by_node <- stats::setNames(node_info$x, as.character(node_info$node))
+                                parent_by_node <- stats::setNames(as.character(node_info$parent), as.character(node_info$node))
+                                internal <- node_info[!node_info$is_tip, , drop = FALSE]
+                                for (g in clade_names) {
+                                        cand <- internal[!is.na(internal$pure) & internal$pure == g, , drop = FALSE]
+                                        if (nrow(cand) > 0) {
+                                                p_id <- as.character(cand$parent)
+                                                p_pure <- unname(pure_by_node[p_id])
+                                                keep <- p_id == as.character(cand$node) |
+                                                        is.na(p_pure) | p_pure != g
+                                                cand <- cand[keep, , drop = FALSE]
+                                                if (nrow(cand) > 0) {
+                                                        bg_list[[length(bg_list) + 1]] <- data.frame(
+                                                                xmin  = cand$x,
+                                                                xmax  = xmax_val,
+                                                                ymin  = cand$ymin - 0.5,
+                                                                ymax  = cand$ymax + 0.5,
+                                                                color = unname(colors[g]),
+                                                                stringsAsFactors = FALSE
+                                                        )
+                                                }
+                                        }
+                                        # tips whose parent is not a pure node of this group
+                                        sub <- tip_df[match(clade_list[[g]], tip_df$label), , drop = FALSE]
+                                        sub <- sub[!is.na(sub$y), , drop = FALSE]
+                                        if (nrow(sub) == 0) next
+                                        tid <- as.character(td$node[match(sub$label, td$label)])
+                                        pid <- unname(parent_by_node[tid])
+                                        p_pure <- unname(pure_by_node[pid])
+                                        loose <- is.na(pid) | is.na(p_pure) | p_pure != g
+                                        if (any(loose)) {
+                                                xstart <- unname(x_by_node[pid[loose]])
+                                                xstart[is.na(xstart)] <- tree_xmin
+                                                bg_list[[length(bg_list) + 1]] <- data.frame(
+                                                        xmin  = xstart,
+                                                        xmax  = xmax_val,
+                                                        ymin  = sub$y[loose] - 0.5,
+                                                        ymax  = sub$y[loose] + 0.5,
+                                                        color = unname(colors[g]),
+                                                        stringsAsFactors = FALSE
+                                                )
+                                        }
+                                }
                         }
-                        if (length(bg_list) == 0) stop("No background sectors could be generated.")
-                        bg <- do.call(rbind, bg_list)
+                        if (length(bg_list) == 0 && length(poly_list) == 0) {
+                                stop("No background sectors could be generated.")
+                        }
 
-                        bg_layers <- lapply(unique(bg$color), function(col) {
-                                ggplot2::geom_rect(
-                                        data        = bg[bg$color == col, , drop = FALSE],
-                                        mapping     = ggplot2::aes(xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax),
-                                        inherit.aes = FALSE,
-                                        fill        = col,
-                                        alpha       = alpha,
-                                        color       = border,
-                                        show.legend = FALSE
-                                )
-                        })
+                        bg_layers <- list()
+                        if (length(bg_list) > 0) {
+                                bg <- do.call(rbind, bg_list)
+                                bg <- bg[is.finite(bg$xmin) & is.finite(bg$xmax) & bg$xmax > bg$xmin, , drop = FALSE]
+                                if (nrow(bg) > 0) {
+                                        bg_layers <- lapply(unique(bg$color), function(col) {
+                                                ggplot2::geom_rect(
+                                                        data        = bg[bg$color == col, , drop = FALSE],
+                                                        mapping     = ggplot2::aes(xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax),
+                                                        inherit.aes = FALSE,
+                                                        fill        = col,
+                                                        alpha       = alpha,
+                                                        color       = border,
+                                                        show.legend = FALSE
+                                                )
+                                        })
+                                }
+                        }
+                        if (length(poly_list) > 0) {
+                                poly <- do.call(rbind, poly_list)
+                                poly_layers <- lapply(unique(poly$color), function(col) {
+                                        ggplot2::geom_polygon(
+                                                data        = poly[poly$color == col, , drop = FALSE],
+                                                mapping     = ggplot2::aes(x = x, y = y),
+                                                inherit.aes = FALSE,
+                                                fill        = col,
+                                                alpha       = alpha,
+                                                color       = border,
+                                                show.legend = FALSE
+                                        )
+                                })
+                                bg_layers <- c(bg_layers, poly_layers)
+                        }
                         # insert behind existing layers so that tree, tips, labels and rings stay visible
                         self$plot_obj$layers <- c(bg_layers, self$plot_obj$layers)
                         invisible(self)
@@ -1544,6 +1696,64 @@ trans_phylo <- R6::R6Class(
 						y <- sort(unique(y[!is.na(y)]))
 						if (length(y) == 0) return(list())
 						split(y, cumsum(c(1, diff(y) > 1.001)))
+				},
+				# Compute the tip y span and the group purity of every node in one pass.
+				# The traversal is iterative (post-order) so that large trees do not hit
+				# the recursion limit. The root node points to itself as parent and is
+				# therefore handled as a node without a parent.
+				compute_node_spans = function(td, tip_group = NULL) {
+						has_parent <- !is.na(td$parent) & td$parent != td$node
+						kids <- split(as.character(td$node[has_parent]), as.character(td$parent[has_parent]))
+						x_of <- stats::setNames(td$x, as.character(td$node))
+						parent_of <- stats::setNames(as.character(td$parent), as.character(td$node))
+						roots <- as.character(td$node[!has_parent])
+						post <- character(0)
+						stack <- lapply(roots, function(r) list(n = r, done = FALSE))
+						while (length(stack) > 0) {
+								cur <- stack[[length(stack)]]
+								stack[[length(stack)]] <- NULL
+								if (isTRUE(cur$done)) {
+										post <- c(post, cur$n)
+										next
+								}
+								stack[[length(stack) + 1]] <- list(n = cur$n, done = TRUE)
+								kk <- kids[[cur$n]]
+								if (length(kk) > 0) {
+										for (k in rev(kk)) stack[[length(stack) + 1]] <- list(n = k, done = FALSE)
+								}
+						}
+						info <- list()
+						for (n in post) {
+								kk <- kids[[n]]
+								if (length(kk) == 0) {
+										i <- match(as.integer(n), td$node)
+										g <- if (is.null(tip_group)) NA_character_ else unname(tip_group[td$label[i]])
+										info[[n]] <- list(
+												ymin = td$y[i], ymax = td$y[i],
+												pure = if (is.null(g) || is.na(g)) NA_character_ else as.character(g),
+												is_tip = TRUE
+										)
+								} else {
+										sub <- info[kk]
+										pg <- unique(vapply(sub, function(z) z$pure, character(1)))
+										info[[n]] <- list(
+												ymin = min(vapply(sub, function(z) z$ymin, numeric(1))),
+												ymax = max(vapply(sub, function(z) z$ymax, numeric(1))),
+												pure = if (length(pg) == 1) pg else NA_character_,
+												is_tip = FALSE
+										)
+								}
+						}
+						data.frame(
+								node   = as.integer(names(info)),
+								x      = unname(x_of[names(info)]),
+								parent = unname(parent_of[names(info)]),
+								is_tip = vapply(info, function(z) z$is_tip, logical(1)),
+								ymin   = vapply(info, function(z) z$ymin, numeric(1)),
+								ymax   = vapply(info, function(z) z$ymax, numeric(1)),
+								pure   = vapply(info, function(z) z$pure, character(1)),
+								stringsAsFactors = FALSE
+						)
 				},
 				# Check whether the current plot uses an unrooted layout
 				is_unrooted_layout = function(td) {

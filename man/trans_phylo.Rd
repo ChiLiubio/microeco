@@ -195,9 +195,14 @@ pviz$add_highlight_clade(node = 150, fill = "steelblue", alpha = 0.3)
 
 \dontrun{
 pviz$plot_tree(layout = "fan", open_angle = 30)
-pviz$add_clade_background(alpha = 0.3, extend = 0.35)
-# only fill the space outside the clades
-pviz$add_clade_background(alpha = 0.3, xmin = "tip")
+# default: fill outward from the tip points
+pviz$add_clade_background(alpha = 0.3)
+# join adjacent points with straight segments
+pviz$add_clade_background(connect = "line")
+# fill from the branch point of each pure clade
+pviz$add_clade_background(xmin = "clade")
+# fill the whole sector from the root
+pviz$add_clade_background(xmin = "root")
 # highlight custom clades
 pviz$add_clade_background(node = c(15, 22), colors = c("red", "blue"))
 }
@@ -860,6 +865,8 @@ pviz$add_highlight_clade(node = 150, fill = "steelblue", alpha = 0.3)
 Fill the background sectors of groups or clades behind the tree.
   For fan/circular/radial layouts, each group is drawn as an annular sector;
   for rectangular layouts, each group is drawn as a horizontal background band.
+  By default the inner edge follows the tip points, so the branches inside the
+  points remain unfilled; see the xmin argument for other anchors.
   The layers are inserted behind all existing layers, so branches, tip points,
   labels and outer rings stay visible.
 \subsection{Usage}{
@@ -869,9 +876,10 @@ Fill the background sectors of groups or clades behind the tree.
   colors = NULL,
   alpha = 0.2,
   extend = 0.02,
-  xmin = c("root", "tip"),
+  xmin = c("point", "clade", "root", "tip"),
   xmax = NULL,
-  border = NA
+  border = NA,
+  connect = c("step", "line")
 )}\if{html}{\out{</div>}}
 }
 
@@ -894,14 +902,21 @@ and tip colors. A single color is recycled.}
 \item{\code{extend}}{numeric, extend the background beyond the outermost tree x by this
 fraction of the tree x range, default 0.02 (i.e. xmax = max(tree x) * 1.02)}
 
-\item{\code{xmin}}{character, "root" (default) starts the sector at the root/center;
-"tip" starts at the outermost tip x of each group, filling only the space
-outside the clade.}
+\item{\code{xmin}}{character, where the inner edge of the background starts.
+"point" (default) anchors the inner edge on the tip points of each group,
+so every sector starts exactly at a drawn point and the branches inside the
+points stay blank; "clade" starts at the branch point of each maximal pure
+clade; "root" starts at the root/centre and fills the whole sector;
+"tip" starts at the outermost tip x of each run (flat inner edge).}
 
 \item{\code{xmax}}{NULL (default, computed from extend), a single numeric value, or
 "panel" to use the current panel x range (useful after adding outer rings).}
 
 \item{\code{border}}{border color of the sectors, default NA}
+
+\item{\code{connect}}{character, how adjacent tip points are joined when
+xmin = "point": "step" (default) uses a stepped polyline, "line" uses
+straight segments between adjacent points.}
 }
 \if{html}{\out{</div>}}
 }
@@ -912,9 +927,14 @@ updated plot
 \if{html}{\out{<div class="r example copy">}}
 \preformatted{\dontrun{
 pviz$plot_tree(layout = "fan", open_angle = 30)
-pviz$add_clade_background(alpha = 0.3, extend = 0.35)
-# only fill the space outside the clades
-pviz$add_clade_background(alpha = 0.3, xmin = "tip")
+# default: fill outward from the tip points
+pviz$add_clade_background(alpha = 0.3)
+# join adjacent points with straight segments
+pviz$add_clade_background(connect = "line")
+# fill from the branch point of each pure clade
+pviz$add_clade_background(xmin = "clade")
+# fill the whole sector from the root
+pviz$add_clade_background(xmin = "root")
 # highlight custom clades
 pviz$add_clade_background(node = c(15, 22), colors = c("red", "blue"))
 }
